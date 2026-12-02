@@ -121,8 +121,17 @@ async def seed(state: AppState, today: date) -> None:
              ("tool", "book_appointment", {"args": {"time": "17:20"}, "result": {"booked": True}}),
              ("assistant", "బుక్ అయింది! రేపు సాయంత్రం 5:20 కి డాక్టర్ రావు గారితో. వివరాలు WhatsApp లో పంపాము.", None)]
     for role, txt, meta in turns:
+        timing = None
+        if role == "assistant":  # sample timelines (not measurements): end of turn, LLM, tool, voice
+            tool_ms = random.choice([0, 0, 180, 240])
+            first_token = 350 + random.randint(380, 520)
+            timing = {"llm_rounds": [{"start": 350, "first_token": first_token, "end": first_token + 60}],
+                      "tools": [{"name": "book_appointment", "start": first_token + 70, "ms": tool_ms}] if tool_ms else [],
+                      "first_text": first_token + 40}
+            timing["first_audio"] = timing["first_text"] + random.randint(230, 330)
+            meta = {**(meta or {}), "timing": timing}
         await db.add_turn(call.id, role, txt, language="te-IN", meta=meta,
-                          latency_ms=random.randint(850, 1150) if role == "assistant" else None)
+                          latency_ms=timing["first_audio"] if timing else None)
     start = as_utc(now - timedelta(minutes=25))
     await db.finish_call(call.id, started_at=start, ended_at=start + timedelta(seconds=96), status="completed",
                          outcome="booked", language="te-IN", avg_latency_ms=942, turns_count=7,
@@ -215,7 +224,8 @@ async def shoot(state: AppState, today: date) -> None:
     async with async_playwright() as pw:
         browser = await pw.chromium.launch()
         ctx = await browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=2,
-                                        timezone_id="Asia/Kolkata", locale="en-IN")
+                                        timezone_id="Asia/Kolkata", locale="en-IN",
+                                        bypass_csp=True)  # our test helpers run JS; the real pages keep the CSP
         page = await ctx.new_page()
 
         async def snap(name: str, full: bool = False, wait: int = 900) -> None:
@@ -257,6 +267,12 @@ async def shoot(state: AppState, today: date) -> None:
         await page.wait_for_timeout(1200)
         await page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
         await snap("messages", wait=500)
+        await page.goto(f"{BASE}/dashboard")
+        await page.wait_for_timeout(1200)
+        await page.evaluate("document.getElementById('rtPanel').scrollIntoView({block: 'center'})")
+        await snap("response-time", wait=400)
+        await page.goto(f"{BASE}/dashboard")
+        await page.wait_for_timeout(1200)
         await page.click("#newMsg")
         await page.fill("#msgForm [name=phone]", "+91 90000 12345")
         await page.click("#msgForm .chip-sm")
@@ -278,7 +294,7 @@ async def shoot(state: AppState, today: date) -> None:
         await snap("admin", wait=1200)
 
         # phone-sized chat
-        phone = await browser.new_context(**pw.devices["Pixel 7"], timezone_id="Asia/Kolkata")
+        phone = await browser.new_context(**pw.devices["Pixel 7"], timezone_id="Asia/Kolkata", bypass_csp=True)
         page = await phone.new_page()
         state.llm.script = demo_llm(today).script
         await page.goto(f"{BASE}/demo")

@@ -333,3 +333,16 @@ body.shell header.top nav a.sb-link[aria-current="page"] { color: var(--accent-i
 .setup-warn li + li { margin-top: 6px; }
 .opd-table .appt-time { font-size: 13px; font-weight: 600; color: var(--accent, #0f766e); white-space: nowrap; }
 .appt-badge { background: #e0f2fe; color: #075985; }
+
+/* response-time tracing */
+.rt-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.rt { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--panel-2); }
+.rt b { font-size: 22px; display: block; margin: 2px 0; }
+.rt .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-bottom: 4px; }
+.timeline { position: relative; height: 10px; margin: 8px 0 2px; border-radius: 5px; background: rgba(0,0,0,.06); overflow: hidden; }
+.timeline i { position: absolute; top: 0; bottom: 0; }
+.timeline-legend { opacity: .75; }
+.st-wait { background: #b8c4c2; } .st-llm { background: #0f766e; } .st-tool { background: #d98e04; }
+.st-voice { background: #3b82f6; } .st-total { background: #0b2b28; }
+.timeline .st-tool { top: 0; bottom: 0; border-radius: 2px; box-shadow: 0 0 0 1px #fff; z-index: 1; }
+.timeline-legend { white-space: normal; }

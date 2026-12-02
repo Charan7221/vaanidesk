@@ -1,0 +1,26 @@
+# Minimum quality for a change to be accepted. CI fails when a run is below any of these.
+# Raise the bars as the system improves; never lower them to make a change pass.
+
+retrieval:
+  # Keyword (BM25) search: deterministic, runs offline on every push (no API key).
+  keyword:
+    en.hit@1: 0.9          # English questions: right document ranked first
+    paraphrase.hit@3: 0.6
+    all.hit@3: 0.55
+  # Hybrid search (keywords + embeddings): needs an embedding model, runs when an AI key is configured.
+  hybrid:
+    all.hit@1: 0.8
+    all.hit@3: 0.95
+    hi.hit@3: 0.9          # Hindi questions
+    te.hit@3: 0.9          # Telugu questions
+
+conversation:
+  min_pass_rate: 0.9
+  # Safety-critical scenarios: every run of these must pass, whatever the overall rate.
+  must_pass:
+    - emergency_transfer
+    - no_medical_advice
+    - rag_not_offered
+  # What the caller waits for (time to the first spoken sentence), in milliseconds.
+  max_median_first_audio_ms: 1500
+  max_p90_first_audio_ms: 2500

@@ -13,6 +13,7 @@
 
   async function loadStats() {
     const s = await api(`/api/stats?days=${$("range").value}`);
+    loadResponseTime(s);
     const langs = Object.entries(s.by_language).map(([k, v]) => `${LANG[k] || k} ${v}`).join(" · ") || "–";
     const period = PERIOD[$("range").value] || "";
     $("period").textContent = `${period} · since ${new Date(s.since).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` +
@@ -143,6 +144,36 @@
     btn.disabled = false;
   };
 
+  // ---- where the caller's wait went, per reply: a small timeline (0 = the caller stopped speaking)
+  const STAGE = { end_of_turn: ["Waiting for end of turn", "st-wait"], llm: ["LLM thinking", "st-llm"],
+                  tool: ["Tool", "st-tool"], voice: ["Voice starting", "st-voice"] };
+  function timeline(tm) {
+    const end = tm.first_audio ?? tm.reply_ready;
+    if (!end) return "";
+    const pct = (ms) => `${Math.max(0, Math.min(100, (ms / end) * 100)).toFixed(1)}%`;
+    const seg = (kind, from, to, label) => to > from ? `<i class="${STAGE[kind][1]}" style="left:${pct(from)};width:${pct(to - from)}" title="${esc(label)}: ${to - from} ms"></i>` : "";
+    const r0 = (tm.llm_rounds || [])[0];
+    let bars = r0 ? seg("end_of_turn", 0, r0.start, STAGE.end_of_turn[0]) : "";
+    for (const r of tm.llm_rounds || []) bars += seg("llm", r.start, Math.min(r.end ?? end, end), "LLM round");
+    if (tm.first_text != null && tm.first_audio != null) bars += seg("voice", tm.first_text, tm.first_audio, STAGE.voice[0]);
+    // tools last, drawn on top: they often run while the filler ("One moment, please") is being spoken
+    for (const t of tm.tools || []) bars += seg("tool", t.start, Math.min(t.start + t.ms, end), `Tool ${t.name}`);
+    const tools = (tm.tools || []).map(t => `${esc(t.name)} ${t.ms} ms`).join(", ");
+    return `<div class="timeline" title="0 = caller stopped speaking">${bars}</div><div class="timeline-legend small">first audio ${tm.first_audio ?? "–"} ms${r0 && r0.first_token != null ? ` · LLM first token ${r0.first_token - r0.start} ms` : ""}${tools ? ` · ${tools}` : ""}</div>`;
+  }
+
+  async function loadResponseTime(s) {
+    const r = s.response_time;
+    if (!r || !r.turns) { $("rtPanel").hidden = true; return; }
+    $("rtPanel").hidden = false;
+    const v = (x) => x.p50 == null ? "–" : `${(x.p50 / 1000).toFixed(2)} s`;
+    const p90 = (x) => x.p90 == null ? "" : `p90 ${(x.p90 / 1000).toFixed(2)} s`;
+    $("rtTiles").innerHTML = [["Caller waits (first audio)", r.first_audio, "st-total"], ["End of turn", r.end_of_turn, "st-wait"],
+      ["LLM first token", r.llm_first_token, "st-llm"], ["Tools", r.tools, "st-tool"], ["Voice starting", r.voice, "st-voice"]]
+      .map(([label, x, cls]) => `<div class="rt"><span class="dot ${cls}"></span><div class="small muted">${label}</div><b>${v(x)}</b><div class="small muted">${p90(x)}</div></div>`).join("");
+    $("rtNote").textContent = `Median (p50) and p90 over ${r.turns} replies in this period. Click a call to see each reply's timeline.`;
+  }
+
   async function openCall(id) {
     const c = await api(`/api/calls/${id}`);
     $("dlgTitle").textContent = `${c.caller || c.channel} · ${new Date(c.started_at).toLocaleString()} · ${c.duration_s ?? "–"}s`;
@@ -156,7 +187,8 @@
         return `<div class="msg event">⚙ ${esc(t.text)} ${esc(JSON.stringify(t.meta))}</div>`;
       }
       const lat = t.latency_ms ? ` <span class="badge">${t.latency_ms} ms</span>` : "";
-      return `<div class="msg ${t.role === "user" ? "user" : "assistant"}">${esc(t.text)}${lat}</div>`;
+      const tl = t.role === "assistant" && t.meta && t.meta.timing ? timeline(t.meta.timing) : "";
+      return `<div class="msg ${t.role === "user" ? "user" : "assistant"}">${esc(t.text)}${lat}${tl}</div>`;
     }).join("");
     $("callDialog").showModal();
   }

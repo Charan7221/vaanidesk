@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>VaaniDesk Dashboard</title>
-  <link rel="stylesheet" href="/static/style.css?v=15" />
+  <link rel="stylesheet" href="/static/style.css?v=16" />
 </head>
 <body>
 <header class="top" data-app>
@@ -37,6 +37,11 @@
     </div>
   </section>
   <section class="kpis" id="kpis"></section>
+  <section class="panel" id="rtPanel" hidden>
+    <div class="panel-head"><h2>Response time: where the caller's wait goes</h2></div>
+    <div class="rt-tiles" id="rtTiles"></div>
+    <p class="small muted" id="rtNote" style="margin:8px 0 0"></p>
+  </section>
   <div class="two-col">
     <section class="panel">
       <h2>Calls in this period</h2>
@@ -86,7 +91,7 @@
   <div class="head"><strong id="dlgTitle">Call</strong><button id="dlgClose">Close</button></div>
   <div class="body"><div id="dlgBody" class="transcript" style="height:auto"></div></div>
 </dialog>
-<script src="/static/dashboard.js?v=11"></script>
+<script src="/static/dashboard.js?v=12"></script>
 <script src="/static/nav.js?v=3"></script>
 </body>
 </html>

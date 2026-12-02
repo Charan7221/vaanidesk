@@ -39,6 +39,7 @@ from .prompts import (
     system_prompt,
 )
 from .text import SentenceChunker, detect_script_language, looks_unfinished
+from .trace import TurnTrace
 
 log = logging.getLogger(__name__)
 
@@ -302,6 +303,7 @@ class CallSession:
 
     async def _respond(self, user_text: str | None) -> None:
         t0 = self._turn_end_at or time.monotonic()
+        trace = TurnTrace(t0)
         self._repair_history()
         # Tell the model the reply language in its instructions (not in the caller's message,
         # where models sometimes repeat it out loud).
@@ -331,6 +333,7 @@ class CallSession:
                     tts = await self.d.tts.open(lang, self.t.sample_rate)
                 player = asyncio.create_task(self._play(tts, first_audio))
             spoken.append(sentence)
+            trace.mark("first_text")
             await self.t.send_event({"type": "assistant", "text": " ".join(spoken), "final": False})
             await tts.send_text(sentence + " ")
 
@@ -338,7 +341,9 @@ class CallSession:
             for _ in range(MAX_TOOL_ROUNDS):
                 text_parts: list[str] = []
                 tool_calls = []
+                llm_round = trace.llm_start()
                 async for chunk in self.d.llm.stream(self.messages, TOOL_SCHEMAS):
+                    llm_round.setdefault("first_token", trace.ms())
                     if chunk.text:
                         text_parts.append(chunk.text)
                         for sentence in chunker.push(notes.push(chunk.text)):
@@ -352,6 +357,7 @@ class CallSession:
                 if rest:
                     await speak(rest)
 
+                llm_round["end"] = trace.ms()
                 content = strip_control_notes("".join(text_parts)) or None
                 if tool_calls and not spoken and not all(tc.name in NO_FILLER_TOOLS or _missing_args(tc) for tc in tool_calls):
                     # Nothing said yet and a tool is about to run: fill the silence immediately.
@@ -369,7 +375,9 @@ class CallSession:
                     break
 
                 for tc in tool_calls:
+                    started = time.monotonic()
                     result = await self.d.tools.run(self.ctx, tc.name, tc.arguments)
+                    trace.tool(tc.name, started)
                     # Record the result first: an interruption during the awaits below must not lose it
                     # (the booking is real even if the caller cut in while it was being announced).
                     self.messages.append({"role": "tool", "tool_call_id": tc.id,
@@ -381,12 +389,15 @@ class CallSession:
                     await self.d.db.add_turn(self.ctx.call_id, "tool", f"{tc.name}", meta={"args": tc.arguments,
                                                                                          "result": result})
 
+            trace.mark("reply_ready")
             if tts is not None:
                 await tts.finish()
                 # Wait for the first audio so latency is measured, then let playback stream out.
                 with contextlib.suppress(asyncio.TimeoutError):
                     await asyncio.wait_for(first_audio.wait(), timeout=10)
                 latency_ms = (self._first_audio_at - t0) * 1000 if first_audio.is_set() else None
+                if first_audio.is_set():
+                    trace.mark("first_audio", self._first_audio_at)
                 if latency_ms is not None:
                     self._latencies.append(latency_ms)
                     await self.t.send_event({"type": "metrics", "latency_ms": round(latency_ms)})
@@ -398,15 +409,18 @@ class CallSession:
             reply = " ".join(spoken)
             if reply:
                 await self.t.send_event({"type": "assistant", "text": reply, "final": True})
+                timing = trace.as_dict()
                 await self.d.db.add_turn(self.ctx.call_id, "assistant", reply, language=self.ctx.language,
-                                         latency_ms=latency_ms)
+                                         latency_ms=latency_ms, meta={"timing": timing})
+                log.info("[%s] turn_timing %s", self.ctx.call_id, json.dumps(timing, separators=(",", ":")))
             await self._run_pending_action()
         except asyncio.CancelledError:
             # Barge-in: remember what was actually said so the LLM has the right context.
             if spoken:
                 self.messages.append({"role": "assistant", "content": " ".join(spoken) + " [interrupted by caller]"})
                 await self.d.db.add_turn(self.ctx.call_id, "assistant", " ".join(spoken),
-                                         language=self.ctx.language, meta={"interrupted": True})
+                                         language=self.ctx.language,
+                                         meta={"interrupted": True, "timing": trace.as_dict()})
             raise
         except Exception as exc:  # provider outage etc.: never leave the caller in silence
             log.exception("[%s] response failed", self.ctx.call_id)

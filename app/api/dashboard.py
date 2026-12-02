@@ -9,9 +9,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from ..auth import audit
-from ..db import Appointment, Call, OpdToken, as_utc
+from ..db import Appointment, Call, OpdToken, Turn, as_utc
 from ..messaging import Message, valid_email
 from ..phone import validate_phone
+from ..pipeline.trace import breakdown
 from ..security import require_admin
 
 router = APIRouter(prefix="/api", tags=["dashboard"], dependencies=[Depends(require_admin)])
@@ -80,7 +81,19 @@ async def stats(request: Request, days: int = 7) -> dict:
         "by_language": by_lang,
         "by_outcome": by_outcome,
         "active_calls": len(request.app.state.container.active_sessions),
+        "response_time": await _response_time([c.id for c in calls], db),
     }
+
+
+async def _response_time(call_ids: list[str], db) -> dict:
+    """p50/p90 per stage of the caller's wait, from the timing stored on each assistant turn."""
+    timings: list[dict] = []
+    for i in range(0, len(call_ids), 500):  # keep SQL "IN" lists small
+        async with db.session() as s:
+            rows = (await s.execute(select(Turn.meta).where(Turn.call_id.in_(call_ids[i:i + 500]),
+                                                            Turn.role == "assistant"))).scalars()
+            timings += [m["timing"] for m in rows if isinstance(m, dict) and m.get("timing")]
+    return breakdown(timings[-5000:])
 
 
 @router.get("/calls")

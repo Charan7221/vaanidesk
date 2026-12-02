@@ -20,6 +20,8 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
       - run: pytest -q
+      - name: Retrieval quality gate (keyword search, offline)
+        run: python -m evals.retrieval --keyword-only && python -m evals.gate retrieval --mode keyword
 
   security:
     # Fails when a library we depend on has a published vulnerability (PyPI advisory database).
@@ -34,12 +36,16 @@ jobs:
       - run: pip-audit -r requirements.txt --progress-spinner off
 
   evals:
-    # Runs the LLM conversation evals when an OpenAI key is configured as a repo secret.
+    # Quality gate with the real AI: hybrid retrieval and multilingual conversations must stay above
+    # evals/gates.yaml. Runs when an AI key is configured (repo secret OPENAI_API_KEY; for Gemini also set
+    # repo variables OPENAI_BASE_URL and OPENAI_MODEL). Fails the build when quality or speed drops.
     runs-on: ubuntu-latest
     needs: test
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     env:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL }}
+      OPENAI_MODEL: ${{ vars.OPENAI_MODEL || 'gpt-4.1-mini' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -47,14 +53,22 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
-      - name: Run conversation evals
+      - name: No AI key configured
+        if: env.OPENAI_API_KEY == ''
+        run: echo "::notice::Set the OPENAI_API_KEY secret to run the AI quality gate."
+      - name: Retrieval quality gate (hybrid search)
         if: env.OPENAI_API_KEY != ''
-        run: python -m evals.run_evals
+        run: python -m evals.retrieval && python -m evals.gate retrieval --mode hybrid
+      - name: Conversation quality gate (en / hi / te scenarios)
+        if: env.OPENAI_API_KEY != ''
+        run: python -m evals.run_evals && python -m evals.gate conversation
       - uses: actions/upload-artifact@v4
-        if: env.OPENAI_API_KEY != ''
+        if: always() && env.OPENAI_API_KEY != ''
         with:
           name: eval-results
-          path: evals/results.json
+          path: |
+            evals/results.json
+            evals/retrieval_results.json
 
   docker:
     runs-on: ubuntu-latest

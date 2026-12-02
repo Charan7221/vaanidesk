@@ -47,9 +47,13 @@ Every page below is part of the app today. Staff pages sit behind a login and on
 
 **Overview** (`/dashboard`) shows everything that needs a person: AI bookings waiting for confirmation (pilot mode), patients to call back, and setup problems. It also has the period's numbers, every call with its transcript, and upcoming appointments.
 
-| Call transcript with tool calls and per-turn latency | Messages to patients, with delivery status |
+| Call transcript: tool calls and a timeline of each reply (end of turn → LLM → tool → voice) | Messages to patients, with delivery status |
 |---|---|
 | ![Call transcript](docs/screenshots/call-transcript.png) | ![Messages to patients](docs/screenshots/messages.png) |
+
+**Response time: where the caller's wait goes.** Every reply is traced: waiting for the end of the turn, the LLM's first token, each tool, and the voice starting. The dashboard shows p50/p90 per stage, so a slow provider or tool shows up immediately.
+
+![Response time breakdown](docs/screenshots/response-time.png)
 
 **Message a patient:** staff send WhatsApp (SMS if WhatsApp fails) and/or email from the dashboard, with quick replies, or with one click from an appointment.
 
@@ -105,8 +109,9 @@ A clinic signs itself up on `/signup` (starting in pilot mode) and adds its rece
 - 🛟 **Built for real clinics:** **pilot mode** (AI bookings wait for staff to confirm), a **Needs attention** list on the dashboard (AI outages, calls that ended mid-booking, callback requests, with SMS alerts to staff), a spoken apology and handover when an AI provider fails, a database rule against double bookings, an "I'm an AI assistant" notice, automatic transcript deletion after N days, and backup/restore scripts with a restore drill. See [docs/OPERATIONS.md](docs/OPERATIONS.md).
 - 📅 **Clinic calendar with zero setup:** week view per doctor where staff block time (meetings, leave) and book walk-ins, plus a private **subscribe link** that shows bookings in Google, Apple or Outlook calendar on the owner's phone. Optional two-way **Google Calendar** sync.
 - 📊 **Clinic dashboard:** Needs attention (pilot confirmations, call-backs, setup warnings), calls with transcripts and AI summaries, booking rate, per-turn latency, language mix, upcoming appointments and the patient message log
-- 🧪 **Tested:** 200 automated tests, including protocol tests against mock Sarvam, Deepgram and OpenAI servers
-- 🎯 **LLM evals:** multilingual conversation scenarios scored for tool use, outcome, reply language, brevity and safety
+- 🧪 **Tested:** 206 automated tests, including protocol tests against mock Sarvam, Deepgram and OpenAI servers
+- 🎯 **LLM evals as a quality gate:** multilingual conversation scenarios scored for tool use, outcome, reply language, brevity and safety, plus a retrieval benchmark. CI **fails** if retrieval accuracy, the conversation pass rate, any safety scenario or the response time drops below [`evals/gates.yaml`](evals/gates.yaml)
+- ⏱️ **Per-reply tracing:** every reply stores a timeline (end of turn, LLM first token, each tool, voice start), drawn in the call transcript and summarised as p50/p90 per stage on the dashboard
 - 🔐 **Security for an AI agent that handles patient data** ([docs/SECURITY.md](docs/SECURITY.md)): rules enforced in code, never by the prompt; one-time codes for caller identity; refuses to start in production with weak secrets; revocable signed logins; strict Content-Security-Policy and security headers; per-visitor limits so the public chat can't run up the AI bill; no patient details in logs; Twilio/Exotel request checks; `pip-audit` and Dependabot in CI
 
 ## Architecture
@@ -157,7 +162,7 @@ More detail: [docs/architecture.md](docs/architecture.md).
 | LLM | Any OpenAI-compatible API: Gemini (`gemini-3.5-flash-lite`, used in the evals), OpenAI, Groq | Fast streaming with reliable tool calling; switch with `OPENAI_BASE_URL` / `OPENAI_MODEL` |
 | Text-to-speech | Sarvam Bulbul v3 (streaming WebSocket) | Natural Indian English, Hindi and Telugu voices |
 | Data | SQLAlchemy 2.0 async, SQLite or PostgreSQL | Zero setup locally, Postgres in production |
-| Quality | Pytest (200 tests), mock provider servers, LLM eval harness, Playwright screenshots, Ruff, GitHub Actions | |
+| Quality | Pytest (206 tests), mock provider servers, LLM eval harness, Playwright screenshots, Ruff, GitHub Actions | |
 | Deploy | Docker, docker-compose (app + Postgres) | |
 
 ## Quickstart (browser demo, about 5 minutes)
@@ -203,9 +208,11 @@ Clinic owners change everything on the **Setup** page: profile, hours, doctors, 
 ## Tests and evals
 
 ```bash
-pytest -q                       # 200 tests, offline, about 40 s
+pytest -q                       # 206 tests, offline, about 40 s
 python -m evals.run_evals       # multilingual LLM conversation evals (needs OPENAI_API_KEY)
 python -m evals.run_evals -k telugu --repeat 3
+python -m evals.retrieval && python -m evals.gate retrieval --mode hybrid   # check against evals/gates.yaml
+python -m evals.run_evals && python -m evals.gate conversation
 python -m scripts.screenshots   # regenerate docs/screenshots (needs: pip install playwright && playwright install chromium)
 ```
 
