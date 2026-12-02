@@ -62,7 +62,7 @@ jobs:
       - name: Conversation quality gate (en / hi / te scenarios)
         if: env.OPENAI_API_KEY != ''
         run: python -m evals.run_evals && python -m evals.gate conversation
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always() && env.OPENAI_API_KEY != ''
         with:
           name: eval-results
