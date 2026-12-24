@@ -43,6 +43,14 @@ from .trace import TurnTrace
 
 log = logging.getLogger(__name__)
 
+# A spoken one-time code: 4-8 digits, possibly said one by one ("4 5 6 7 8 9"). Phone numbers (10+ digits) don't match.
+_CODE_RE = re.compile(r"(?<![\d])(?:\d[\s-]?){3,7}\d(?![\d])")
+
+
+def redact_codes(text: str) -> str:
+    """Hide a verification code before the transcript is stored (the model still sees it, to check it)."""
+    return _CODE_RE.sub(lambda m: "[code]" if 4 <= sum(c.isdigit() for c in m.group()) <= 8 else m.group(), text)
+
 # tool-result fields safe to write to server logs (status only, no patient details)
 _LOGGABLE = {"booked", "issued", "cancelled", "rescheduled", "requested", "verified", "verification_required",
              "code_sent", "reason", "token_number", "appointment_id", "pending_confirmation", "error"}
@@ -235,7 +243,8 @@ class CallSession:
         if not text:
             return
         await self.t.send_event({"type": "user", "text": text, "final": True})
-        await self.d.db.add_turn(self.ctx.call_id, "user", text, language=self.ctx.language)
+        stored = redact_codes(text) if self.ctx.otp else text  # a code is only expected while one is pending
+        await self.d.db.add_turn(self.ctx.call_id, "user", stored, language=self.ctx.language)
         if self._response and not self._response.done():
             self._response.cancel()
         self._response = asyncio.create_task(self._respond(text))
@@ -386,7 +395,9 @@ class CallSession:
                     status = {k: v for k, v in result.items() if k in _LOGGABLE} if isinstance(result, dict) else {}
                     log.info("[%s] tool %s -> %s", self.ctx.call_id, tc.name, status)
                     await self.t.send_event({"type": "tool", "name": tc.name, "args": tc.arguments, "result": result})
-                    await self.d.db.add_turn(self.ctx.call_id, "tool", f"{tc.name}", meta={"args": tc.arguments,
+                    args = ({**tc.arguments, "code": "[code]"} if tc.name == "verify_phone_code"
+                            and isinstance(tc.arguments, dict) else tc.arguments)
+                    await self.d.db.add_turn(self.ctx.call_id, "tool", f"{tc.name}", meta={"args": args,
                                                                                          "result": result})
 
             trace.mark("reply_ready")

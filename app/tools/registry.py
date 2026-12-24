@@ -536,22 +536,28 @@ class ToolExecutor:
               name=f"notify-{kind}")
         return channels
 
-    def _appt_message(self, kind: str, appt, when: str, provider, fee_label: str | None = None) -> Message:
+    def _appt_message(self, kind: str, appt, when: str, provider, fee_label: str | None = None,
+                      previous: str | None = None) -> Message:
         doctor = provider.name if provider else "our doctor"
         pending = appt.confirmed is False
         head = {"booked": "Appointment request received" if pending else "Appointment confirmed",
-                "moved": "Appointment moved", "cancelled": "Appointment cancelled"}[kind]
+                "moved": "Appointment moved", "change_requested": "Change request received",
+                "cancelled": "Appointment cancelled"}[kind]
         text = {"booked": f"{self.biz.name}: {head} for {appt.patient_name} with {doctor} on {when}. Ref {appt.id}. "
                           + ("The clinic will confirm shortly." if pending else f"Address: {self.biz.address}"),
                 "moved": f"{self.biz.name}: Your appointment for {appt.patient_name} has been moved to {when} "
                          f"with {doctor}. Ref {appt.id}.",
+                "change_requested": f"{self.biz.name}: We received your request to move {appt.patient_name}'s "
+                                    f"appointment to {when} with {doctor}. The clinic will confirm shortly; your "
+                                    f"current appointment on {previous} stays booked until then. Ref {appt.id}.",
                 "cancelled": f"{self.biz.name}: The appointment for {appt.patient_name} on {when} with {doctor} "
                              f"is cancelled. Call {self.biz.phone or self.biz.handoff_number} to book again."}[kind]
         return Message(text=text, subject=f"{head} · {self.biz.name}", title=head, lines=[
             ("Patient", appt.patient_name), ("Doctor", doctor), ("When", when), ("Fee", fee_label or ""),
             ("Reference", appt.id), ("Clinic", self.biz.name), ("Address", self.biz.address),
             ("Phone", self.biz.phone)],
-            footer="The clinic will confirm your request shortly." if pending and kind == "booked" else
+            footer="The clinic will confirm your request shortly." if pending and kind in ("booked", "change_requested")
+            else
             "To cancel or change, reply to this message or call the clinic.")
 
     def _describe(self, a) -> dict:
@@ -583,6 +589,8 @@ class ToolExecutor:
         """The caller asked about bookings under a number we can't trust yet: text a code to that number."""
         masked = f"ending {phone[-4:]}"
         status = self.notifier.status()
+        # A one-time code is a security message, not a notification: it uses any configured phone channel
+        # even if the clinic turned WhatsApp/SMS confirmations off (otherwise callers could never verify).
         channels = [c for c in (self.biz.notifications.phone_channels or ["whatsapp", "sms"]) if status.get(c)]
         if not channels:
             return {"appointments": [], "verification_required": True, "code_sent": False,
@@ -678,13 +686,26 @@ class ToolExecutor:
                     "note": "The original appointment is unchanged."}
         await self.cal.db.update_appointment(new.id, patient_id=old.patient_id, fee_type=old.fee_type,
                                              fee_amount=old.fee_amount, email=old.email)
+        provider = self.biz.provider(provider_id) if provider_id else None
+        when = self._describe(new)["when"]
+        if self.biz.pilot_mode and old.confirmed is not False:
+            # Keep the confirmed booking until staff approve the new time (see the /api/pending decision).
+            await self.cal.db.update_appointment(new.id, replaces_id=old.id)
+            ctx.booked_ids.append(new.id)
+            ctx.outcome = "booked"
+            self._notify("reschedule", self._appt_message("change_requested", new, when, provider,
+                                                          previous=self._describe(old)["when"]),
+                         new.phone, old.email)
+            return {"rescheduled": False, "change_requested": True, "pending_confirmation": True,
+                    "appointment_id": new.id, "current_appointment_kept": old.id, "when": when,
+                    "provider": provider.name if provider else None,
+                    "instruction": "Tell the caller the clinic will confirm the new time shortly and that their "
+                                   "current appointment stays booked until then."}
         await self.cal.cancel(old.id)
         if old.id in ctx.booked_ids:
             ctx.booked_ids.remove(old.id)
         ctx.booked_ids.append(new.id)
         ctx.outcome = "booked"
-        provider = self.biz.provider(provider_id) if provider_id else None
-        when = self._describe(new)["when"]
         self._notify("reschedule", self._appt_message("moved", new, when, provider), new.phone, old.email)
         return {"rescheduled": True, "appointment_id": new.id, "previous_appointment_cancelled": old.id,
                 "when": when, "provider": provider.name if provider else None}

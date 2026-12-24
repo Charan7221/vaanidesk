@@ -197,7 +197,9 @@ class Notifier:
         out: dict = {"sent": [], "failed": []}
         if phone:
             tried = False
-            for name in phone_channels or ["whatsapp", "sms"]:
+            # None = not given: use the default order. An empty list means the clinic turned WhatsApp and
+            # SMS off, so nothing is sent to the phone (an empty list is falsy, so `or` would undo that).
+            for name in (["whatsapp", "sms"] if phone_channels is None else phone_channels):
                 ch = self.channels.get(name)
                 if not ch or not ch.enabled():
                     continue
@@ -208,7 +210,7 @@ class Notifier:
                     out["sent"].append(name)
                     break
                 out["failed"].append(name)
-            if not tried:
+            if not tried and phone_channels != []:  # [] = turned off on purpose, not a setup problem
                 await self._log(kind, "none", phone, "not_configured", msg.log_text,
                                 "No WhatsApp/SMS provider is set up (see .env: TWILIO_* or META_WA_*)")
         email = valid_email(email) if email else None

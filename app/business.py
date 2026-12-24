@@ -99,9 +99,33 @@ class Business(BaseModel):
         if v in (False, None):
             return "off"
         return str(v).lower()
-    slot_minutes: int = 20
-    booking_horizon_days: int = 14
+    slot_minutes: int = Field(default=20, ge=5, le=240)  # 0 would make slot generation loop forever
+    booking_horizon_days: int = Field(default=14, ge=1, le=365)
     hours: dict[str, list[list[str]]] = Field(default_factory=dict)
+
+    @field_validator("hours")
+    @classmethod
+    def _valid_hours(cls, v: dict[str, list[list[str]]]) -> dict[str, list[list[str]]]:
+        """Each day: non-overlapping [open, close] pairs in HH:MM, open before close."""
+        for day, windows in v.items():
+            if day not in WEEKDAYS:
+                raise ValueError(f"unknown day {day!r} (use {', '.join(WEEKDAYS)})")
+            spans = []
+            for w in windows or []:
+                if len(w) != 2:
+                    raise ValueError(f"{day}: each opening window needs an open and a close time")
+                try:
+                    start, end = time.fromisoformat(w[0]), time.fromisoformat(w[1])
+                except (TypeError, ValueError):
+                    raise ValueError(f"{day}: times must look like 09:00, got {w}") from None
+                if start >= end:
+                    raise ValueError(f"{day}: opening time {w[0]} must be before closing time {w[1]}")
+                spans.append((start, end))
+            spans.sort()
+            for (_, prev_end), (nxt_start, _) in zip(spans, spans[1:], strict=False):
+                if nxt_start < prev_end:
+                    raise ValueError(f"{day}: opening windows overlap")
+        return v
     providers: list[Provider] = Field(default_factory=list)
     services: list[Service] = Field(default_factory=list)
     faq: list[FAQ] = Field(default_factory=list)

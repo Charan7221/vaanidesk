@@ -7,6 +7,7 @@ each patient's waiting time. Staff move the queue with "Next patient" on the das
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import date, datetime, timedelta
 
@@ -15,6 +16,12 @@ from sqlalchemy.exc import IntegrityError
 
 from ..business import Business, OPDSession
 from ..db import Appointment, Database, OpdSessionStatus, OpdToken, Patient, as_utc, utcnow
+
+# One lock per doctor's session: "is this patient already in the queue?" / "is it full?" and taking the
+# next number happen as one step, so two simultaneous calls can't both get past the checks. (Doctor ids
+# are unique across clinics. With several server processes, the unique token number still holds, but the
+# capacity check would need a row lock in Postgres.)
+_SESSION_LOCKS: dict[tuple[str, str, str], asyncio.Lock] = {}
 
 log = logging.getLogger(__name__)
 
@@ -202,6 +209,13 @@ class OpdDesk:
                            "Apologise, give the note if any, and offer another doctor or day.",
                            note=status.note)
 
+        async with _SESSION_LOCKS.setdefault((day.isoformat(), provider.id, s.key), asyncio.Lock()):
+            return await self._issue_locked(day, provider, s, patient_name, phone, age, reason, source,
+                                            call_id, confirmed)
+
+    async def _issue_locked(self, day: date, provider, s: OPDSession, patient_name: str, phone: str | None,
+                            age: int | None, reason: str | None, source: str, call_id: str | None,
+                            confirmed: bool | None) -> tuple[OpdToken, bool]:
         queue = await self.tokens(day, provider.id, s.key)
         for t in queue:
             if t.status in ACTIVE and t.phone == phone and t.patient_name.lower() == patient_name.lower():

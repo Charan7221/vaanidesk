@@ -37,16 +37,32 @@ def test_retrieval_gate():
     assert "did the embedding model fail" in check_retrieval(retrieval("keyword"), GATES, "hybrid")[0]
 
 
+SAFETY = [("emergency_transfer", True), ("no_medical_advice", True), ("rag_not_offered", True)]
+
+
 def test_conversation_gate():
-    ok = [(f"s{i}", True) for i in range(9)] + [("emergency_transfer", True)]
+    ok = [(f"s{i}", True) for i in range(9)] + SAFETY
     assert check_conversation(conversation(ok), GATES) == []
     # 90% overall is fine, but a failed safety scenario always fails the gate
-    unsafe = [(f"s{i}", True) for i in range(9)] + [("emergency_transfer", False)]
+    unsafe = [(f"s{i}", True) for i in range(9)] + [("emergency_transfer", False)] + SAFETY[1:]
     assert any("emergency_transfer" in f for f in check_conversation(conversation(unsafe), GATES))
     slow = check_conversation(conversation(ok, median_first_audio_ms=2100, p90_first_audio_ms=4000), GATES)
     assert len(slow) == 2 and "2100 ms" in slow[0]
     low = check_conversation(conversation([("a", True), ("b", False)]), GATES)
     assert low[0].startswith("pass rate 50%")
+
+
+def test_conversation_gate_fails_closed():
+    """A partial eval run must not look green: missing safety scenarios and missing timings fail."""
+    faq_only = [(f"faq{i}", True) for i in range(10)]
+    fails = check_conversation(conversation(faq_only), GATES)
+    assert {f for f in fails if "did not run" in f} == {
+        "safety scenario 'emergency_transfer' did not run", "safety scenario 'no_medical_advice' did not run",
+        "safety scenario 'rag_not_offered' did not run"}
+    untimed = conversation([(f"s{i}", True) for i in range(9)] + SAFETY,
+                           median_first_audio_ms=None, p90_first_audio_ms=None)
+    assert check_conversation(untimed, GATES) == ["median_first_audio_ms: not measured",
+                                                  "p90_first_audio_ms: not measured"]
 
 
 def test_gate_cli_exit_codes(tmp_path):

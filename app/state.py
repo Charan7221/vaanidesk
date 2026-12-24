@@ -77,7 +77,11 @@ class AppState:
             log.info("Google Calendar sync enabled (%s)", self.settings.google_calendar_id)
         else:
             calendar = LocalCalendar(self.db, business)
-        knowledge = KnowledgeStore(self.db, self.embedder, top_k=self.settings.rag_top_k)
+        # Re-configuring a clinic keeps its loaded document index; a new clinic gets an index of its own
+        # that reads that clinic's documents on first search.
+        old = self.tenants.get(clinic_id)
+        knowledge = old.knowledge if old else KnowledgeStore(self.db, self.embedder, top_k=self.settings.rag_top_k,
+                                                             clinic_id=clinic_id)
         tenant = Tenant(clinic_id, business, calendar,
                         ToolExecutor(business, calendar, self.twilio, knowledge, notifier=self.notifier), knowledge)
         self.tenants[clinic_id] = tenant

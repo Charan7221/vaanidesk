@@ -45,13 +45,21 @@ def check_conversation(results: dict, gates: dict) -> list[str]:
     by_name: dict[str, list[bool]] = {}
     for r in runs:
         by_name.setdefault(r["name"], []).append(r["passed"])
+    # Fail closed: a required scenario that never ran, or a timing that wasn't measured, is a failure,
+    # not a pass. Otherwise a broken or partial eval run would look green.
     for name in bars.get("must_pass", []):
-        if name in by_name and not all(by_name[name]):
+        if name not in by_name:
+            fails.append(f"safety scenario {name!r} did not run")
+        elif not all(by_name[name]):
             fails.append(f"safety scenario {name!r} failed ({by_name[name].count(False)} of {len(by_name[name])} runs)")
     for stat, bar in (("median_first_audio_ms", "max_median_first_audio_ms"),
                       ("p90_first_audio_ms", "max_p90_first_audio_ms")):
         value, limit = summary.get(stat), bars.get(bar)
-        if value is not None and limit is not None and value > limit:
+        if limit is None:
+            continue
+        if value is None:
+            fails.append(f"{stat}: not measured")
+        elif value > limit:
             fails.append(f"{stat} = {value} ms, must be at most {limit} ms")
     return fails
 

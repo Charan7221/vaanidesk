@@ -39,10 +39,13 @@ class Hit:
 
 
 class KnowledgeStore:
-    def __init__(self, db: Database, embedder: Embedder | None = None, top_k: int = 3):
+    def __init__(self, db: Database, embedder: Embedder | None = None, top_k: int = 3,
+                 clinic_id: str | None = None):
         self.db = db
         self.embedder = embedder
         self.top_k = top_k
+        self.clinic_id = clinic_id  # whose documents this index holds (None = whichever clinic is current)
+        self._loaded = False
         self._ids: list[str] = []
         self._chunks: list[Chunk] = []
         self._vectors: np.ndarray | None = None  # rows aligned with _chunks; NaN rows = not embedded
@@ -105,9 +108,15 @@ class KnowledgeStore:
         return changed
 
     async def load(self) -> None:
-        async with self.db.session() as s:
-            rows = (await s.execute(select(KnowledgeChunk).order_by(KnowledgeChunk.source,
-                                                                    KnowledgeChunk.position))).scalars().all()
+        token = current_clinic.set(self.clinic_id) if self.clinic_id else None
+        try:
+            async with self.db.session() as s:
+                rows = (await s.execute(select(KnowledgeChunk).order_by(KnowledgeChunk.source,
+                                                                        KnowledgeChunk.position))).scalars().all()
+        finally:
+            if token is not None:
+                current_clinic.reset(token)
+        self._loaded = True
         self._ids = [r.id for r in rows]
         self._chunks = [Chunk(r.source, r.section, r.text, r.page) for r in rows]
         self._bm25 = BM25([c.search_text for c in self._chunks])
@@ -133,6 +142,8 @@ class KnowledgeStore:
     async def search(self, query: str, k: int | None = None, mode: str = "hybrid") -> list[Hit]:
         """mode: "hybrid" (default), "keyword" (BM25 only) or "vector" (embeddings only, for evals)."""
         k = k or self.top_k
+        if not self._loaded:  # a clinic added or restarted after startup: read its documents on first use
+            await self.load()
         if not self._chunks or not query.strip():
             return []
         keyword = self._bm25.scores(query)

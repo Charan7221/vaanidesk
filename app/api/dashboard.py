@@ -171,9 +171,19 @@ async def attention(request: Request) -> dict:
         tokens = (await s.execute(select(OpdToken).where(OpdToken.confirmed.is_(False),
                                                          OpdToken.status.in_(("waiting", "in_consultation")))
                                   .order_by(OpdToken.day, OpdToken.number))).scalars()
+        appts = list(appts)
+        replaced = {r.id: r for r in (await s.execute(select(Appointment).where(
+            Appointment.id.in_([a.replaces_id for a in appts if a.replaces_id])))).scalars()}
+
+        def when(a: Appointment) -> str:
+            text = as_utc(a.start).astimezone(tz).strftime("%a %d %b, %I:%M %p")
+            if (old := replaced.get(a.replaces_id)) and old.status == "booked":
+                text += f" (moving from {as_utc(old.start).astimezone(tz).strftime('%a %d %b, %I:%M %p')})"
+            return text
+
         pending = [{"kind": "appointment", "id": a.id, "patient_name": a.patient_name, "phone": a.phone,
                     "doctor": (biz.provider(a.provider_id).name if biz.provider(a.provider_id) else a.provider_id),
-                    "when": as_utc(a.start).astimezone(tz).strftime("%a %d %b, %I:%M %p"), "call_id": a.call_id}
+                    "when": when(a), "call_id": a.call_id, "replaces": a.replaces_id}
                    for a in appts]
         pending += [{"kind": "token", "id": t.id, "patient_name": t.patient_name, "phone": t.phone,
                      "doctor": (biz.provider(t.provider_id).name if biz.provider(t.provider_id) else t.provider_id),
@@ -223,10 +233,19 @@ async def decide(kind: str, item_id: str, body: DecisionIn, request: Request) ->
         if not appt or appt.status != "booked":
             raise HTTPException(404, "appointment not found")
         await state.db.update_appointment(item_id, confirmed=body.approve)
+        old = await state.db.get_appointment(appt.replaces_id) if appt.replaces_id else None
+        old = old if old and old.status == "booked" else None
+        if body.approve and old:  # a reschedule: the new time is confirmed, so release the old one
+            await state.calendar.cancel(old.id)
         if not body.approve:
             await state.calendar.cancel(item_id)
         name, phone, email = appt.patient_name, appt.phone, appt.email
-        what = f"appointment on {as_utc(appt.start).astimezone(biz.tz).strftime('%a %d %b, %I:%M %p')}"
+        fmt = "%a %d %b, %I:%M %p"
+        what = f"appointment on {as_utc(appt.start).astimezone(biz.tz).strftime(fmt)}"
+        if old:
+            was = as_utc(old.start).astimezone(biz.tz).strftime(fmt)
+            what = (f"appointment change to {as_utc(appt.start).astimezone(biz.tz).strftime(fmt)}" if body.approve
+                    else f"appointment change (your appointment on {was} is still booked)")
     elif kind == "token":
         token = await state.tools.opd.set_confirmed(item_id, body.approve)
         if not token:

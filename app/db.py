@@ -176,6 +176,9 @@ class Appointment(ClinicScoped, Base):
     confirmed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     # Reception's view of the visit on the day: None (expected) | arrived | done | no_show
     visit: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # Pilot mode reschedule: the confirmed booking this pending one would replace. The original stays booked
+    # until staff approve the change, so a rejection never leaves the patient with no appointment.
+    replaces_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     external_event_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
