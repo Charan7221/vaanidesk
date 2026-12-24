@@ -85,7 +85,9 @@ VOICE_RULES = """
 - Your words are spoken aloud by a text-to-speech voice. Say a PHONE NUMBER digit by digit with spaces
   (like 9 8 4 8 0 2 2 3 3 4). Say dates and times in words, the way people say them ("Monday the
   twenty-eighth", "nine in the morning"), never digit by digit.
-- No emojis, symbols, brackets or lists. Plain spoken sentences only."""
+- No emojis, symbols, brackets or lists. Plain spoken sentences only.
+- Listen to what the receptionist reads back. If your name, number, date or time is wrong, correct it
+  (e.g. "No, my name is ..."), like a real caller would. Only say yes when it is right."""
 
 
 # ================================================================== the phone line
