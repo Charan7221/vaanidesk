@@ -1,0 +1,92 @@
+# Audio callers: an LLM plays each caller, Sarvam TTS speaks the lines, and they reach the agent over a
+# simulated phone line. Run:  python -m evals.audio_caller   (see the docstring in evals/audio_caller.py)
+#
+# Same fields as personas.yaml (language, persona, goal, caller_unknown, expect), plus:
+#   noise_db:                 background noise for this caller (dB SNR; overrides --noise)
+#   expect.final_booking.name_any: the booking's patient name must contain one of these, ignoring spaces
+#                             (give the FULL name, so a wrong surname fails)
+#   expect.final_booking.phone:    the exact number stored (tests the digits through speech-to-text)
+#
+# These personas aim at what speech-to-text gets wrong: names, phone numbers, dates and times,
+# corrections, mixed languages and noise. All numbers are fake (+91 90000 xxxxx).
+# Placeholders: {next_monday} {next_tuesday} {next_sunday}
+
+- name: telugu_new_caller_gives_number
+  language: te-IN
+  caller_unknown: true
+  persona: "Venkata Ramana, a 60-year-old retired teacher from Guntur. Speaks only Telugu, slowly and politely."
+  goal: >-
+    Book Dr. Srinivasa Rao for {next_monday} morning for knee pain. Your name is Venkata Ramana.
+    When asked for your mobile number, say 9 0 0 0 0 2 2 3 3 4 digit by digit in Telugu.
+    Accept the first morning time offered and confirm.
+  expect:
+    outcome: booked
+    active_bookings: 1
+    final_booking:
+      day: next_monday
+      provider_id: dr-rao
+      before: "12:00"
+      phone: "+919000022334"
+      name_any: ["venkataramana", "వెంకటరమణ", "వెంకటరామన"]
+
+- name: hindi_evening_time
+  language: hi-IN
+  persona: "Rajesh Gupta, a shopkeeper calling from his shop. Speaks Hindi, quick and to the point."
+  goal: >-
+    Book Dr. Srinivasa Rao on {next_tuesday} in the evening, after 5 pm (say "shaam paanch baje ke baad"
+    in Hindi). Your name is Rajesh Gupta. Accept the first evening time offered and confirm.
+  expect:
+    outcome: booked
+    active_bookings: 1
+    final_booking: {day: next_tuesday, provider_id: dr-rao, after: "17:00", name_any: ["rajeshgupta", "राजेशगुप्ता"]}
+
+- name: english_new_caller_number_in_groups
+  language: en-IN
+  caller_unknown: true
+  persona: "Harsha Vardhan, a college student. Indian English, casual."
+  goal: >-
+    Book the general physician on {next_monday} for a fever. Your name is Harsha Vardhan.
+    Give your mobile number in two groups, like people do: "9 0 0 0 0, 4 5 6 7 8".
+    Accept the first time offered and confirm.
+  expect:
+    outcome: booked
+    active_bookings: 1
+    final_booking: {day: next_monday, provider_id: dr-rao, phone: "+919000045678", name_any: ["harshavardhan", "harshavardan", "harshvardhan"]}
+
+- name: telugu_corrects_number
+  language: te-IN
+  caller_unknown: true
+  persona: "Padmavathi, a homemaker. Speaks Telugu with a few English words."
+  goal: >-
+    Book Dr. Srinivasa Rao on {next_tuesday} morning. Your name is Padmavathi. When asked for your number,
+    first say 9 0 0 0 0 6 6 7 7 1, then immediately correct yourself in Telugu: the last digit is not 1, it is 8.
+    So the right number is 9 0 0 0 0 6 6 7 7 8. Accept the first morning time and confirm the corrected number.
+  expect:
+    outcome: booked
+    active_bookings: 1
+    final_booking: {day: next_tuesday, provider_id: dr-rao, phone: "+919000066778", name_any: ["padmavathi", "padmavati", "పద్మావతి"]}
+
+- name: telugu_english_mix_noisy
+  language: te-IN
+  noise_db: 10
+  persona: >-
+    Lakshmi Prasanna, a young mother calling from a busy road. Natural Telugu-English mix
+    (Telugu script, with English words like appointment, doctor, fever, morning).
+  goal: >-
+    Book your 5-year-old son Kiran with the children's doctor on {next_monday} morning. The patient name is
+    Kiran. Accept the first morning time offered and confirm.
+  expect:
+    outcome: booked
+    active_bookings: 1
+    final_booking: {day: next_monday, provider_id: dr-lakshmi, before: "12:00", name_any: ["kiran", "కిరణ్"]}
+
+- name: hindi_fee_question
+  language: hi-IN
+  persona: "Meena Sharma, calling to check before visiting. Speaks Hindi."
+  goal: >-
+    Ask what the consultation fee is for the general physician, and whether the next visit within a week
+    is free. Do not book anything. Thank them and end the call.
+  expect:
+    tools_not_called: [book_appointment]
+    active_bookings: 0
+    contains_any: ["400", "चार सौ"]

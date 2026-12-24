@@ -108,7 +108,7 @@ def test_dashboard_attention_confirm_and_reject(settings):
     try:
         with TestClient(create_app(settings, state)) as c:
             from app.tools.registry import ToolContext
-            ctx = ToolContext(call_id="c1", channel="phone", caller_phone="+919346968532")
+            ctx = ToolContext(call_id="c1", channel="phone", caller_phone="+919000077777")
             a = c.portal.call(state.tools.run, ctx, "book_appointment", {
                 "patient_name": "Sita", "date": day.isoformat(), "time": "09:00", "provider_id": "dr-rao"})
             t = c.portal.call(state.tools.run, ctx, "get_opd_token", {"provider_id": "dr-lakshmi",

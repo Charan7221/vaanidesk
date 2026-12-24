@@ -340,3 +340,49 @@ async def test_latency_is_time_to_first_audio_not_whole_turn(db, business, execu
     # The filler plays after one slow LLM round (~0.3 s), not after both rounds (~0.6 s).
     assert transport.of_type("metrics")[-1]["latency_ms"] < 550
     await session.close()
+
+
+# ------------------------------------------------------------------ speech-to-text language hint
+class _LangSTT(FakeSTT):
+    def __init__(self):
+        super().__init__()
+        self.languages: list[str | None] = []
+
+    async def open(self, sample_rate: int, language: str | None = None):
+        self.languages.append(language)
+        return await super().open(sample_rate, language)
+
+
+async def test_stt_language_hint_is_optional(db, business, executor):
+    for call_language, expected in ((False, None), (True, "te-IN")):
+        call = await db.create_call(channel="browser", caller="+919999999999")
+        ctx = ToolContext(call_id=call.id, channel="browser", caller_phone="+919999999999", language="te-IN")
+        stt = _LangSTT()
+        deps = SessionDeps(business=business, db=db, stt=stt, llm=FakeLLM(), tts=FakeTTS(), tools=executor,
+                           end_of_turn_delay_ms=10, stt_call_language=call_language)
+        session = CallSession(deps, FakeTransport(), ctx)
+        await session.start()
+        assert stt.languages == [expected]
+        await session.close()
+
+
+def test_bare_greetings_wait_for_the_rest():
+    from app.pipeline.text import looks_unfinished
+    for fragment in ("నమస్కారం.", "Hello sir.", "नमस्ते", "ನಮಸ್ಕಾರ.", "Namaskaram andi"):
+        assert looks_unfinished(fragment), fragment
+    for complete in ("జీ", "जी", "Yes.", "Namaskaram, I need an appointment.", "హలో, డాక్టర్ ఉన్నారా?", "Good."):
+        assert not looks_unfinished(complete), complete
+
+
+async def test_goodbye_is_said_once_when_the_agent_hangs_up(db, business, executor):
+    """Audio evals heard "Thank you! Goodbye. Thank you! Goodbye.": after end_call the LLM got another round."""
+    from app.providers.base import LLMChunk, ToolCall
+
+    llm = FakeLLM([[LLMChunk(text="Thank you for calling. Goodbye!"),
+                    LLMChunk(tool_calls=[ToolCall(id="c1", name="end_call", arguments={})])],
+                   text("Goodbye again!")])
+    session, transport, stt = await make_session(db, business, executor, llm)
+    await say(stt, "That's all, thanks.")
+    await wait_for(lambda: session.closed.is_set())
+    replies = [e["text"] for e in transport.of_type("assistant") if e.get("final")][1:]  # skip the greeting
+    assert replies == ["Thank you for calling. Goodbye!"]

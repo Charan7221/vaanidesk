@@ -99,14 +99,14 @@ async def test_booking_requires_real_name_and_valid_phone(executor, monday):
     r = await executor.run(ctx, "book_appointment", {**base, "patient_name": "Sri Lakshmi"})
     assert r["booked"] is False and r["reason"] == "phone number missing"
 
-    for bad in ("12345678910", "1234567890", "9999999999", "93469"):
+    for bad in ("12345678910", "1234567890", "9999999999", "90000"):
         r = await executor.run(ctx, "book_appointment", {**base, "patient_name": "Sri Lakshmi", "phone": bad})
         assert r["booked"] is False and r["reason"].startswith("invalid phone number"), bad
 
-    r = await executor.run(ctx, "book_appointment", {**base, "patient_name": "Sri Lakshmi", "phone": "93469 68532"})
+    r = await executor.run(ctx, "book_appointment", {**base, "patient_name": "Sri Lakshmi", "phone": "90000 77777"})
     assert r["booked"] is True
     appt = await executor.cal.db.get_appointment(r["appointment_id"])
-    assert appt.phone == "+919346968532" and appt.patient_name == "Sri Lakshmi"
+    assert appt.phone == "+919000077777" and appt.patient_name == "Sri Lakshmi"
 
 
 async def test_same_call_rebooking_updates_instead_of_blocking(executor, ctx, monday):
@@ -122,10 +122,10 @@ async def test_same_call_rebooking_updates_instead_of_blocking(executor, ctx, mo
 def test_validate_phone():
     from app.phone import validate_phone
 
-    assert validate_phone("9346968532") == ("+919346968532", None)
-    assert validate_phone("+91 93469 68532")[0] == "+919346968532"
+    assert validate_phone("9000077777") == ("+919000077777", None)
+    assert validate_phone("+91 90000 77777")[0] == "+919000077777"
     assert validate_phone("12345678910")[0] is None
-    assert validate_phone("5346968532")[1] == "Indian mobile numbers start with 6, 7, 8 or 9"
+    assert validate_phone("5000077777")[1] == "Indian mobile numbers start with 6, 7, 8 or 9"
     assert validate_phone("+14155550123")[0] == "+14155550123"
 
 

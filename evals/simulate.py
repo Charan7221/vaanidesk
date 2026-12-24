@@ -133,7 +133,8 @@ Rules:
 - No stage directions, no quotes, no narration, never mention that you are an AI or role-playing.
 - If asked for something your goal doesn't specify, give a short plausible answer.
 - When your goal is done, or the receptionist says goodbye or transfers you, say your last words and
-  then write {END}. If nothing is progressing after many turns, say goodbye and write {END}."""
+  then write {END}. Never end while the receptionist is asking you a question (e.g. "shall I book it?"):
+  answer it first. If nothing is progressing after many turns, say goodbye and write {END}."""
 
 
 JUDGE_PROMPT = """You are a strict QA reviewer for an AI phone receptionist at a clinic.

@@ -80,6 +80,7 @@ class SessionDeps:
     max_call_seconds: int = 600
     summarise: bool = True  # write an AI summary of the call for the dashboard
     show_errors: bool = True  # include provider error details in events to the caller's browser (dev only)
+    stt_call_language: bool = False  # True: tell speech-to-text the call's language instead of auto-detecting
 
 
 _REQUIRED = {t["function"]["name"]: t["function"]["parameters"].get("required", []) for t in TOOL_SCHEMAS}
@@ -118,7 +119,8 @@ class CallSession:
     # ------------------------------------------------------------------ lifecycle
     async def start(self) -> None:
         try:
-            self.stt_stream = await self.d.stt.open(self.t.sample_rate)
+            hint = self.ctx.language if self.d.stt_call_language else None
+            self.stt_stream = await self.d.stt.open(self.t.sample_rate, hint)
         except Exception as exc:
             raise RuntimeError(f"Could not connect to speech-to-text ({type(self.d.stt).__name__}): {exc}") from exc
         self._tasks.append(asyncio.create_task(self._stt_loop()))
@@ -399,6 +401,8 @@ class CallSession:
                             and isinstance(tc.arguments, dict) else tc.arguments)
                     await self.d.db.add_turn(self.ctx.call_id, "tool", f"{tc.name}", meta={"args": args,
                                                                                          "result": result})
+                if self.ctx.pending_action and spoken:
+                    break  # goodbye / "connecting you" already said: another round would say it twice
 
             trace.mark("reply_ready")
             if tts is not None:

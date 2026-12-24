@@ -109,7 +109,7 @@ A clinic signs itself up on `/signup` (starting in pilot mode) and adds its rece
 - 🛟 **Built for real clinics:** **pilot mode** (AI bookings wait for staff to confirm), a **Needs attention** list on the dashboard (AI outages, calls that ended mid-booking, callback requests, with SMS alerts to staff), a spoken apology and handover when an AI provider fails, a database rule against double bookings, an "I'm an AI assistant" notice, automatic transcript deletion after N days, and backup/restore scripts with a restore drill. See [docs/OPERATIONS.md](docs/OPERATIONS.md).
 - 📅 **Clinic calendar with zero setup:** week view per doctor where staff block time (meetings, leave) and book walk-ins, plus a private **subscribe link** that shows bookings in Google, Apple or Outlook calendar on the owner's phone. Optional two-way **Google Calendar** sync.
 - 📊 **Clinic dashboard:** Needs attention (pilot confirmations, call-backs, setup warnings), calls with transcripts and AI summaries, booking rate, per-turn latency, language mix, upcoming appointments and the patient message log
-- 🧪 **Tested:** 228 automated tests, including protocol tests against mock Sarvam, Deepgram and OpenAI servers
+- 🧪 **Tested:** 244 automated tests, including protocol tests against mock Sarvam, Deepgram and OpenAI servers
 - 🎯 **LLM evals as a quality gate:** multilingual conversation scenarios scored for tool use, outcome, reply language, brevity and safety, plus a retrieval benchmark. CI **fails** if retrieval accuracy, the conversation pass rate, any safety scenario or the response time drops below [`evals/gates.yaml`](evals/gates.yaml)
 - ⏱️ **Per-reply tracing:** every reply stores a timeline (end of turn, LLM first token, each tool, voice start), drawn in the call transcript and summarised as p50/p90 per stage on the dashboard
 - 🔐 **Security for an AI agent that handles patient data** ([docs/SECURITY.md](docs/SECURITY.md)): rules enforced in code, never by the prompt; one-time codes for caller identity; refuses to start in production with weak secrets; revocable signed logins; strict Content-Security-Policy and security headers; per-visitor limits so the public chat can't run up the AI bill; no patient details in logs; Twilio/Exotel request checks; `pip-audit` and Dependabot in CI
@@ -162,7 +162,7 @@ More detail: [docs/architecture.md](docs/architecture.md).
 | LLM | Any OpenAI-compatible API: Gemini (`gemini-3.5-flash-lite`, used in the evals), OpenAI, Groq | Fast streaming with reliable tool calling; switch with `OPENAI_BASE_URL` / `OPENAI_MODEL` |
 | Text-to-speech | Sarvam Bulbul v3 (streaming WebSocket) | Natural Indian English, Hindi and Telugu voices |
 | Data | SQLAlchemy 2.0 async, SQLite or PostgreSQL | Zero setup locally, Postgres in production |
-| Quality | Pytest (228 tests), mock provider servers, LLM eval harness, Playwright screenshots, Ruff, GitHub Actions | |
+| Quality | Pytest (244 tests), mock provider servers, LLM eval harness, Playwright screenshots, Ruff, GitHub Actions | |
 | Deploy | Docker, docker-compose (app + Postgres) | |
 
 ## Quickstart (browser demo, about 5 minutes)
@@ -208,7 +208,7 @@ Clinic owners change everything on the **Setup** page: profile, hours, doctors, 
 ## Tests and evals
 
 ```bash
-pytest -q                       # 228 tests, offline, about 40 s
+pytest -q                       # 244 tests, offline, about 40 s
 python -m evals.run_evals       # multilingual LLM conversation evals (needs OPENAI_API_KEY)
 python -m evals.run_evals -k telugu --repeat 3
 python -m evals.retrieval && python -m evals.gate retrieval --mode hybrid   # check against evals/gates.yaml
@@ -303,6 +303,17 @@ Scripted evals only test what you thought of. [`evals/simulate.py`](evals/simula
 A call passes only if every hard check passes, the judge confirms success, and no score is below 3. The full transcripts and scores are written to [`evals/sim_report.md`](evals/sim_report.md). The judge can use a different model from the agent (`--judge-model`) to avoid a model grading itself, and requests are paced (`--rpm`) to fit free-tier rate limits.
 
 <!-- SIM_RESULTS -->
+
+### Callers who actually speak (audio evals)
+
+```bash
+python -m evals.audio_caller                 # phone-quality line: 8 kHz, mu-law, real time
+python -m evals.audio_caller --noise 10 -k telugu --save-audio
+```
+
+The text evals type straight into the agent, so they never test what breaks most on real calls: speech-to-text on Telugu and Hindi **names, phone numbers and dates**, deciding when the caller has finished speaking, and noisy phone audio. [`evals/audio_caller.py`](evals/audio_caller.py) makes the simulated callers from [`evals/audio_personas.yaml`](evals/audio_personas.yaml) **speak**: each line is voiced by Sarvam TTS (a different voice from the agent), sent through a simulated phone line (300-3400 Hz, 8 kHz, the mu-law codec Twilio and Exotel use, optional background noise) and streamed in real time into the real speech-to-text, agent, tools and database.
+
+The report ([`evals/audio_report.md`](evals/audio_report.md)) shows, line by line, what the caller **said** next to what the agent **heard**, whether every digit of a phone number survived, the character error rate per language, lines that were split into two turns, lines the agent never answered, and two timings: the agent's first words (which may be "one moment") and the real answer. Each call also passes or fails hard checks on the database: the booking's day, doctor, patient name and the exact phone number.
 
 ## Deployment
 

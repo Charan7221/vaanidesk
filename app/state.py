@@ -171,7 +171,8 @@ class AppState:
                            tools=t.tools, end_of_turn_delay_ms=self.settings.end_of_turn_delay_ms,
                            incomplete_turn_delay_ms=self.settings.incomplete_turn_delay_ms,
                            max_call_seconds=self.settings.max_call_seconds,
-                           show_errors=not self.settings.is_production)
+                           show_errors=not self.settings.is_production,
+                           stt_call_language=self.settings.stt_language == "call")
         try:
             session = CallSession(deps, transport, ctx)
         except Exception:

@@ -17,6 +17,7 @@ from ..db import as_utc
 from ..knowledge import KnowledgeStore
 from ..messaging import Message, Notifier, valid_email
 from ..phone import validate_phone
+from ..pipeline.text import tidy_name
 from ..security import limiter
 from .calendar import LocalCalendar, SlotUnavailable
 from .opd import OpdDesk, OpdError
@@ -118,7 +119,7 @@ TOOL_SCHEMAS: list[dict] = [
                     "provider_id": {"type": "string"},
                     "reason": {"type": "string", "description": "Short reason for visit, if mentioned"},
                     "phone": {"type": "string", "description": "Mobile number the caller gave, digits only "
-                                                              "(e.g. 9346968532). Omit if the caller's number is "
+                                                              "(e.g. 9000077777). Omit if the caller's number is "
                                                               "already known."},
                     "email": {"type": "string", "description": "patient's email, ONLY if they want the confirmation by "
                                                               "email too (read it back letter by letter first)"},
@@ -401,7 +402,7 @@ class ToolExecutor:
             provider_id = self.biz.providers[0].id
 
         # --- the booking must have a real name ...
-        name = (args.get("patient_name") or "").strip()
+        name = tidy_name(args.get("patient_name") or "")
         if len(name) < 2 or name.lower().strip(" .") in _PLACEHOLDER_NAMES:
             return {"booked": False, "reason": "patient name missing",
                     "instruction": "Ask the caller for the patient's name first. Never use placeholders."}
@@ -740,7 +741,7 @@ class ToolExecutor:
         if provider_id is None:
             return {"issued": False, "reason": "no doctors configured"}
 
-        name = (args.get("patient_name") or "").strip()
+        name = tidy_name(args.get("patient_name") or "")
         if len(name) < 2 or name.lower().strip(" .") in _PLACEHOLDER_NAMES:
             return {"issued": False, "reason": "patient name missing",
                     "instruction": "Ask for the patient's name first. Never use placeholders."}

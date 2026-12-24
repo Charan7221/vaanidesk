@@ -106,10 +106,10 @@ def test_twilio_signature_validation():
 def test_normalize_phone():
     from app.phone import normalize_phone
 
-    assert normalize_phone("9346968532") == "+919346968532"
-    assert normalize_phone("093469 68532") == "+919346968532"
-    assert normalize_phone("+91 93469-68532") == "+919346968532"
-    assert normalize_phone("919346968532") == "+919346968532"
+    assert normalize_phone("9000077777") == "+919000077777"
+    assert normalize_phone("090000 77777") == "+919000077777"
+    assert normalize_phone("+91 90000-77777") == "+919000077777"
+    assert normalize_phone("919000077777") == "+919000077777"
     assert normalize_phone("+14155550123") == "+14155550123"
     assert normalize_phone("") is None and normalize_phone(None) is None
 
@@ -177,3 +177,12 @@ def test_prompt_never_promises_unsent_messages_and_ends_calls(business):
     prompt = system_prompt(business, caller_phone=None)
     assert "by SMS shortly" not in prompt and "otherwise the clinic will call" in prompt
     assert "Never say goodbye without calling end_call" in prompt and "10 digits" in prompt
+
+
+def test_tidy_name_keeps_one_indian_script():
+    from app.pipeline.text import tidy_name
+    assert tidy_name("కిరణ्") == "కిరణ్"  # a Hindi virama on a Telugu name -> Telugu virama
+    assert tidy_name("ವెంకటరమణ") == "వెంకటరమణ"  # a Kannada letter in a Telugu name
+    assert tidy_name("  Harsha   Vardhan ") == "Harsha Vardhan"
+    assert tidy_name("राजेश गुप्ता") == "राजेश गुप्ता"  # already clean: unchanged
+    assert tidy_name("Ravi రవి") == "Ravi రవి"  # Latin is left alone

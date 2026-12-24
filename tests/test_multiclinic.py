@@ -201,7 +201,7 @@ async def test_tool_calls_run_inside_the_callers_clinic(app_state, monday):
     original = Business.now
     Business.now = lambda self: datetime(monday.year, monday.month, monday.day, 8, 0, tzinfo=self.tz)
     try:
-        ctx = ToolContext(call_id="c1", channel="phone", caller_phone="+919346968532")
+        ctx = ToolContext(call_id="c1", channel="phone", caller_phone="+919000077777")
         r = await app_state.tools.run(ctx, "find_doctor", {"problem": "knee pain", "age": 50})
         assert r["doctors"][0]["provider_id"] == "h-dr-ravi"
         t = await app_state.tools.run(ctx, "get_opd_token", {"provider_id": "h-dr-ravi", "patient_name": "Ravi"})

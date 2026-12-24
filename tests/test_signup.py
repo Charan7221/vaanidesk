@@ -9,7 +9,7 @@ from app.state import AppState
 from .fakes import FakeLLM, FakeSTT, FakeTTS
 
 NEW = {"clinic_name": "Sai Family Clinic", "your_name": "Dr. Sai", "email": "sai@clinic.in",
-       "password": "a-long-password", "template": "clinic", "phone": "9346968532"}
+       "password": "a-long-password", "template": "clinic", "phone": "9000077777"}
 
 
 def make(settings, **over):
@@ -28,7 +28,7 @@ def test_clinic_signs_up_and_lands_in_its_own_clinic(settings):
         me = c.get("/api/me").json()  # logged in straight away, as the owner of the new clinic
         assert me["role"] == "owner" and me["clinic_name"] == "Sai Family Clinic" and me["pilot_mode"] is True
         biz = state.tenant("sai-family-clinic").business
-        assert biz.phone == "+919346968532" and biz.providers[0].id == "sai-family-clinic-dr-rao"
+        assert biz.phone == "+919000077777" and biz.providers[0].id == "sai-family-clinic-dr-rao"
         assert c.get("/api/public-config?clinic=sai-family-clinic").json()["emergency_number"] == "108"
         c.post("/api/logout")
 

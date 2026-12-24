@@ -160,18 +160,18 @@ async def test_get_token_tool_and_status(executor, ctx, monday, clock):
 
 async def test_token_ownership(executor, ctx, monday, clock, sms):
     res = await executor.run(ctx, "get_opd_token", {"provider_id": "dr-rao", "patient_name": "Ravi Kumar",
-                                                    "phone": "93469 68532"})
+                                                    "phone": "90000 77777"})
     stranger = ToolContext(call_id="other", channel="phone", caller_phone="+919876543210")
     assert (await executor.run(stranger, "check_opd_status", {}))["your_tokens"] == []
     denied = await executor.run(stranger, "cancel_opd_token", {"token_id": res["token_id"]})
     assert denied["cancelled"] is False and denied["reason"] == "not the caller's token"
 
     # the stranger says the right number: a code goes to that number; only with it can they see or cancel
-    asked = await executor.run(stranger, "check_opd_status", {"phone": "9346968532"})
-    assert asked["your_tokens"] == [] and asked["verification_required"] and asked["sent_to"] == "ending 8532"
+    asked = await executor.run(stranger, "check_opd_status", {"phone": "9000077777"})
+    assert asked["your_tokens"] == [] and asked["verification_required"] and asked["sent_to"] == "ending 7777"
     assert (await executor.run(stranger, "cancel_opd_token", {"token_id": res["token_id"]}))["cancelled"] is False
     assert (await executor.run(stranger, "verify_phone_code", {"code": sms.last_code()}))["verified"]
-    found = await executor.run(stranger, "check_opd_status", {"phone": "9346968532"})
+    found = await executor.run(stranger, "check_opd_status", {"phone": "9000077777"})
     assert [t["token_number"] for t in found["your_tokens"]] == [1]
     ok = await executor.run(stranger, "cancel_opd_token", {"token_id": res["token_id"]})
     assert ok == {"cancelled": True, "token_number": 1}
@@ -243,7 +243,7 @@ def test_appointments_show_in_their_opd_session(settings):
     Business.now = lambda self: datetime(day.year, day.month, day.day, 8, 0, tzinfo=self.tz)
     try:
         with TestClient(create_app(settings, state)) as c:
-            ctx = ToolContext(call_id="c1", channel="phone", caller_phone="+919346968532")
+            ctx = ToolContext(call_id="c1", channel="phone", caller_phone="+919000077777")
             a = c.portal.call(state.tools.run, ctx, "book_appointment", {
                 "patient_name": "Sreelakshmi", "date": day.isoformat(), "time": "17:40", "provider_id": "dr-lakshmi"})
             assert a["booked"] and a["pending_confirmation"]

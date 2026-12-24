@@ -5,7 +5,7 @@ import re
 
 
 def normalize_phone(raw: str | None, default_country_code: str = "+91") -> str | None:
-    """'9346968532' -> '+919346968532'; '09346968532' -> '+919346968532'; keeps '+1...' as is."""
+    """'9000077777' -> '+919000077777'; '09000077777' -> '+919000077777'; keeps '+1...' as is."""
     if not raw:
         return None
     s = raw.strip()
@@ -53,7 +53,7 @@ def validate_phone(raw: str | None, default_country_code: str = "+91") -> tuple[
 
 
 def mask_phone(phone: str | None) -> str:
-    """For logs: keep only the last 4 digits (+91******8532)."""
+    """For logs: keep only the last 4 digits (+91******7777)."""
     if not phone:
         return "-"
     return phone[:3] + "*" * max(len(phone) - 7, 0) + phone[-4:] if len(phone) > 7 else "****"

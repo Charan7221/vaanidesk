@@ -41,7 +41,7 @@ def form(req: httpx.Request) -> dict:
 async def test_twilio_disabled_sends_nothing(settings, http):
     t = TwilioClient(settings)
     assert not t.enabled
-    assert await t.send_message("+919346968532", "hi") is False
+    assert await t.send_message("+919000077777", "hi") is False
     assert http.seen == []
 
 
@@ -53,9 +53,9 @@ async def test_twilio_whatsapp_then_sms_fallback_and_call_control(settings, http
 
     http.set(lambda req: httpx.Response(400, text="bad") if "whatsapp" in form(req)["To"] else
              httpx.Response(201, json={"sid": "SM1"}))
-    assert await t.send_message("+919346968532", "Booked") is True
+    assert await t.send_message("+919000077777", "Booked") is True
     wa, sms = http.seen[-2:]
-    assert form(wa)["To"] == "whatsapp:+919346968532" and form(sms)["To"] == "+919346968532"
+    assert form(wa)["To"] == "whatsapp:+919000077777" and form(sms)["To"] == "+919000077777"
     assert wa.url.path == "/2010-04-01/Accounts/AC1/Messages.json"
     assert wa.headers["Authorization"].startswith("Basic ")
 
@@ -74,25 +74,25 @@ async def test_meta_whatsapp_text_template_and_errors(settings, http):
     settings.meta_wa_token, settings.meta_wa_phone_id = "EAAtoken", "12345"
     ch = MetaWhatsApp(settings)
     assert ch.enabled()
-    assert await ch.send("+919346968532", Message(text="Token 4 for Dr. Rao")) == (True, None)
+    assert await ch.send("+919000077777", Message(text="Token 4 for Dr. Rao")) == (True, None)
     req = http.seen[-1]
     body = json.loads(req.content)
     assert req.url.path == "/v21.0/12345/messages" and req.headers["Authorization"] == "Bearer EAAtoken"
-    assert body["to"] == "919346968532" and body["text"]["body"] == "Token 4 for Dr. Rao"
+    assert body["to"] == "919000077777" and body["text"]["body"] == "Token 4 for Dr. Rao"
 
     settings.meta_wa_template, settings.meta_wa_template_lang = "vaanidesk_update", "en"
-    await ch.send("+919346968532", Message(text="Booked"))
+    await ch.send("+919000077777", Message(text="Booked"))
     tpl = json.loads(http.seen[-1].content)["template"]
     assert tpl["name"] == "vaanidesk_update" and tpl["components"][0]["parameters"][0]["text"] == "Booked"
 
     http.set(lambda req: httpx.Response(400, json={"error": {"message": "template not approved"}}))
-    ok, err = await ch.send("+919346968532", Message(text="x"))
+    ok, err = await ch.send("+919000077777", Message(text="x"))
     assert ok is False and "400" in err and "template not approved" in err
 
     def boom(req):
         raise httpx.ConnectError("no route")
     http.set(boom)
-    ok, err = await ch.send("+919346968532", Message(text="x"))
+    ok, err = await ch.send("+919000077777", Message(text="x"))
     assert ok is False and "unreachable" in err
 
 

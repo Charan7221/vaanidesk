@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -54,6 +55,10 @@ class Settings(BaseSettings):
 
     # --- Speech-to-text ---
     stt_provider: str = "sarvam"  # "sarvam" (auto-detects en/hi/te) or "deepgram"
+    # "call" (default): listen for the call's language only. Audio evals over a phone line: Telugu errors
+    # 30% -> 19%, English 9% -> 2%, fewer split turns, and no more Telugu heard as Kannada/Gujarati/Hindi.
+    # "auto": detect the language of every utterance; better only for callers who switch language mid-call.
+    stt_language: Literal["auto", "call"] = "call"
     sarvam_api_key: str = ""
     sarvam_stt_model: str = "saaras:v4"
     deepgram_api_key: str = ""

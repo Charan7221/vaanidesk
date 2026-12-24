@@ -23,3 +23,8 @@ evals/retrieval_results.json
 backups/
 
 .coverage*
+
+# audio caller evals: cached caller voices, recordings, raw results
+evals/audio_cache/
+evals/audio_runs/
+evals/audio_results*.json

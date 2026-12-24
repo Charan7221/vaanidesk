@@ -123,7 +123,7 @@ def test_call_history_detail_and_appointment_list(settings):
     state, c = build(settings)
     with c:
         db = state.db
-        call = c.portal.call(db.create_call, "phone", "+919346968532", "CA1")
+        call = c.portal.call(db.create_call, "phone", "+919000077777", "CA1")
         c.portal.call(db.add_turn, call.id, "user", "Dr. Rao appointment kavali", "te-IN", None)
         c.portal.call(db.add_turn, call.id, "assistant", "Tappakunda", "te-IN", 820.4)
         c.portal.call(lambda: db.finish_call(call.id, status="completed", outcome="booked", language="te-IN"))
@@ -138,7 +138,7 @@ def test_call_history_detail_and_appointment_list(settings):
 
         from .conftest import next_weekday
         day = next_weekday(state.business, 0)
-        ctx = ToolContext(call_id=call.id, channel="phone", caller_phone="+919346968532")
+        ctx = ToolContext(call_id=call.id, channel="phone", caller_phone="+919000077777")
         r = c.portal.call(state.tools.run, ctx, "book_appointment", {
             "patient_name": "Sai Charan", "date": day.isoformat(), "time": "17:20", "provider_id": "dr-rao",
             "email": "sai@example.com"})
@@ -176,7 +176,7 @@ async def test_only_one_patient_with_the_doctor_and_rejecting_pending_tokens(db,
 async def test_token_with_email_and_staff_alert_for_follow_ups(settings, db, business, calendar, monday, clock):
     n = notifier(settings, db)
     ex = ToolExecutor(business, calendar, TwilioClient(settings), notifier=n)
-    ctx = ToolContext(call_id="c1", channel="phone", caller_phone="+919346968532")
+    ctx = ToolContext(call_id="c1", channel="phone", caller_phone="+919000077777")
     bad = await ex.run(ctx, "get_opd_token", {"provider_id": "dr-rao", "patient_name": "Ravi Kumar", "email": "x@"})
     assert bad["issued"] is False and "email" in bad["reason"]
     t = await ex.run(ctx, "get_opd_token", {"provider_id": "dr-rao", "patient_name": "Ravi Kumar",
@@ -210,10 +210,10 @@ def test_browser_call_guards_and_caller_details(settings):
             assert ws.receive_json() == {"type": "error", "message": "Unknown clinic"}
 
         with c.websocket_connect("/ws/browser") as ws:
-            ws.send_json({"type": "start", "phone": "93469 68532", "email": " Sai@Example.com ", "language": "xx"})
+            ws.send_json({"type": "start", "phone": "90000 77777", "email": " Sai@Example.com ", "language": "xx"})
             assert ws.receive_json()["type"] == "ready"
             session = next(iter(state.active_sessions.values()))
-            assert session.ctx.caller_phone == "+919346968532" and session.ctx.caller_email == "sai@example.com"
+            assert session.ctx.caller_phone == "+919000077777" and session.ctx.caller_email == "sai@example.com"
             assert session.ctx.language == state.business.languages[0]  # unknown language falls back
 
             with c.websocket_connect("/ws/browser") as second:  # only one line in this test
