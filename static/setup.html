@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>VaaniDesk Setup</title>
-  <link rel="stylesheet" href="/static/style.css?v=16" />
+  <link rel="stylesheet" href="/static/style.css?v=19" />
 </head>
 <body>
 <header class="top" data-app>
@@ -13,13 +13,13 @@
 </header>
 <main class="setup">
   <div class="setup-bar">
-    <p class="small muted" id="fileNote" hidden>This clinic currently reads <code id="fileName"></code> at every restart. Saving here switches it to the settings below (stored in the database).</p>
+    <p class="small muted" id="fileNote" hidden>These settings come from the setup file <code id="fileName"></code>. When you save here, VaaniDesk keeps your changes instead.</p>
     <button class="primary" id="save">Save changes</button>
     <span class="small" id="status"></span>
   </div>
 
   <section class="panel"><h2>Clinic</h2><div class="grid2" id="clinic"></div></section>
-  <section class="panel"><h2>Opening hours</h2><p class="small muted">Each range is one OPD session, e.g. <code>09:00-13:00, 17:00-20:00</code>. Leave empty for closed.</p><div class="grid2" id="hours"></div></section>
+  <section class="panel"><h2>Opening hours</h2><p class="small muted">Each session is one OPD, for example a morning and an evening session. The receptionist only offers times inside these hours.</p><div class="hours-editor" id="hours"></div></section>
   <section class="panel"><h2>Doctors</h2><div class="table-wrap"><table class="edit"><thead><tr><th>Id</th><th>Name</th><th>Specialty</th><th>Department</th><th>Own fee</th><th></th></tr></thead><tbody id="doctors"></tbody></table></div><button id="addDoctor">+ Add doctor</button></section>
   <section class="panel"><h2>Departments and routing</h2><p class="small muted">"Treats" = everyday problems in simple English, comma separated. The receptionist uses them to send new patients to the right doctor.</p><div id="depts"></div><button id="addDept">+ Add department</button></section>
   <section class="panel"><h2>Fees</h2><div class="grid2" id="fees"></div></section>
@@ -39,7 +39,7 @@
   </section>
   <section class="panel"><h2>Activity log</h2><div class="table-wrap"><table><thead><tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr></thead><tbody id="audit"></tbody></table></div></section>
 </main>
-<script src="/static/setup.js?v=4"></script>
+<script src="/static/setup.js?v=6"></script>
 <script src="/static/nav.js?v=3"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>VaaniDesk OPD</title>
-  <link rel="stylesheet" href="/static/style.css?v=16" />
+  <link rel="stylesheet" href="/static/style.css?v=19" />
 </head>
 <body>
 <header class="top" data-app>
@@ -21,7 +21,7 @@
     </div>
     <span class="small muted" id="updated"></span>
   </section>
-  <p class="small muted" style="margin:0 0 12px">Walk-in token queue for each doctor and session. Callers get tokens from VaaniDesk on the phone; give walk-ins a token here. Press <b>Next patient</b> when the doctor is ready. The page refreshes every 10 seconds.</p>
+  <p class="page-hint">Phone callers get tokens from the receptionist; give walk-ins one here. Press <b>Next patient</b> when the doctor is ready. Updates every 10 seconds.</p>
   <div id="doctors" class="opd-doctors"></div>
 </main>
 
@@ -31,7 +31,8 @@
     <div class="body" id="dlgBody"></div>
   </form>
 </dialog>
-<script src="/static/opd.js?v=9"></script>
+<script src="/static/format.js?v=1"></script>
+<script src="/static/opd.js?v=10"></script>
 <script src="/static/nav.js?v=3"></script>
 </body>
 </html>

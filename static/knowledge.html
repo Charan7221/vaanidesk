@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>VaaniDesk Knowledge</title>
-  <link rel="stylesheet" href="/static/style.css?v=16" />
+  <link rel="stylesheet" href="/static/style.css?v=19" />
 </head>
 <body>
 <header class="top" data-app>
@@ -15,9 +15,8 @@
   <section class="panel">
     <h2>Clinic documents</h2>
     <p class="small muted">The AI receptionist answers questions about fees, insurance, tests, doctors and policies
-      from these documents, and cites the source. Upload <b>.pdf</b>, <b>.md</b> or <b>.txt</b> (max 5 MB).
-      Files in the project's <code>knowledge/</code> folder are added automatically.</p>
-    <p class="small" id="backend"></p>
+      from these documents and says which one it used. Upload a PDF, Markdown or text file (up to 5 MB).</p>
+    
     <form id="upload" class="feed-row">
       <input type="file" id="file" accept=".pdf,.md,.markdown,.txt" required />
       <button class="primary" type="submit">Upload</button>
@@ -25,15 +24,16 @@
     <p class="small" id="uploadMsg"></p>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Document</th><th>Source</th><th>Chunks</th><th>Search</th><th></th></tr></thead>
+        <thead><tr><th>Document</th><th>Where it came from</th><th>Sections</th><th></th></tr></thead>
         <tbody id="docs"></tbody>
       </table>
     </div>
+    <details class="small muted tech" id="backend"></details>
   </section>
 
   <section class="panel">
     <h2>Try a question</h2>
-    <p class="small muted">See exactly which passages the AI would read before answering.</p>
+    <p class="small muted">Type a patient question to see which part of your documents the receptionist would use to answer it.</p>
     <form id="searchForm" class="feed-row">
       <input id="q" placeholder="e.g. Do I need to fast before a sugar test?" required />
       <button class="primary" type="submit">Search</button>
@@ -41,7 +41,7 @@
     <div id="results"></div>
   </section>
 </main>
-<script src="/static/knowledge.js?v=5"></script>
+<script src="/static/knowledge.js?v=6"></script>
 <script src="/static/nav.js?v=3"></script>
 </body>
 </html>

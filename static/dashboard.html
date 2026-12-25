@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>VaaniDesk Dashboard</title>
-  <link rel="stylesheet" href="/static/style.css?v=16" />
+  <link rel="stylesheet" href="/static/style.css?v=19" />
 </head>
 <body>
 <header class="top" data-app>
@@ -22,7 +22,7 @@
       <select id="range"><option value="1">Today</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option></select>
     </label>
     <span class="small muted" id="period"></span>
-    <button class="primary" id="newMsg" style="margin-left:auto">✉ Message a patient</button>
+    <button class="primary" id="newMsg" style="margin-left:auto">Message a patient</button>
   </section>
   <section class="panel attention" id="attention" hidden>
     <h2>Needs attention <span class="badge warn" id="attnCount"></span></h2>
@@ -36,7 +36,7 @@
       <div class="table-wrap"><table><thead><tr><th>When</th><th>Patient</th><th>Why</th><th></th></tr></thead><tbody id="follow"></tbody></table></div>
     </div>
   </section>
-  <section class="kpis" id="kpis"></section>
+  <section class="panel stats" id="kpis"></section>
   <section class="panel" id="rtPanel" hidden>
     <div class="panel-head"><h2>Response time: where the caller's wait goes</h2></div>
     <div class="rt-tiles" id="rtTiles"></div>
@@ -47,7 +47,7 @@
       <h2>Calls in this period</h2>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Time</th><th>Caller</th><th>Lang</th><th>Outcome</th><th>Latency</th><th>Summary</th></tr></thead>
+          <thead><tr><th>Time</th><th>Caller</th><th>Language</th><th>Outcome</th><th>Reply</th><th>Summary</th></tr></thead>
           <tbody id="calls"></tbody>
         </table>
       </div>
@@ -91,7 +91,8 @@
   <div class="head"><strong id="dlgTitle">Call</strong><button id="dlgClose">Close</button></div>
   <div class="body"><div id="dlgBody" class="transcript" style="height:auto"></div></div>
 </dialog>
-<script src="/static/dashboard.js?v=12"></script>
+<script src="/static/format.js?v=1"></script>
+<script src="/static/dashboard.js?v=14"></script>
 <script src="/static/nav.js?v=3"></script>
 </body>
 </html>

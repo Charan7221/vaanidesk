@@ -14,6 +14,7 @@ from ..messaging import Message, valid_email
 from ..phone import validate_phone
 from ..pipeline.trace import breakdown
 from ..security import require_admin
+from ..timefmt import day_name, friendly
 
 router = APIRouter(prefix="/api", tags=["dashboard"], dependencies=[Depends(require_admin)])
 
@@ -137,12 +138,13 @@ async def list_appointments(request: Request, upcoming: bool = True) -> list[dic
             q = q.where(Appointment.start >= datetime.now(UTC) - timedelta(hours=1))
         rows = (await s.execute(q.limit(200))).scalars()
         out = []
+        now = datetime.now(tz)
         for a in rows:
             p = state.business.provider(a.provider_id)
             out.append({"id": a.id, "patient_name": a.patient_name, "phone": a.phone, "email": a.email,
                         "status": a.status,
                         "provider": p.name if p else a.provider_id, "reason": a.reason, "call_id": a.call_id,
-                        "start_local": as_utc(a.start).astimezone(tz).strftime("%a %d %b %Y, %I:%M %p")})
+                        "start_local": friendly(as_utc(a.start).astimezone(tz), now)})
         return out
 
 
@@ -161,8 +163,9 @@ async def attention(request: Request) -> dict:
     """What staff must act on: open follow-ups and (pilot mode) AI bookings/tokens awaiting confirmation."""
     state = request.app.state.container
     biz, tz = state.business, state.business.tz
+    now = datetime.now(tz)
     follow = [{"id": f.id, "kind": f.kind, "phone": f.phone, "patient_name": f.patient_name, "reason": f.reason,
-               "call_id": f.call_id, "at": as_utc(f.created_at).astimezone(tz).strftime("%d %b, %I:%M %p")}
+               "call_id": f.call_id, "at": friendly(as_utc(f.created_at).astimezone(tz), now)}
               for f in await state.db.follow_ups("open")]
     async with state.db.session() as s:
         appts = (await s.execute(select(Appointment).where(Appointment.confirmed.is_(False),
@@ -176,9 +179,9 @@ async def attention(request: Request) -> dict:
             Appointment.id.in_([a.replaces_id for a in appts if a.replaces_id])))).scalars()}
 
         def when(a: Appointment) -> str:
-            text = as_utc(a.start).astimezone(tz).strftime("%a %d %b, %I:%M %p")
+            text = friendly(as_utc(a.start).astimezone(tz), now)
             if (old := replaced.get(a.replaces_id)) and old.status == "booked":
-                text += f" (moving from {as_utc(old.start).astimezone(tz).strftime('%a %d %b, %I:%M %p')})"
+                text += f" (moving from {friendly(as_utc(old.start).astimezone(tz), now)})"
             return text
 
         pending = [{"kind": "appointment", "id": a.id, "patient_name": a.patient_name, "phone": a.phone,
@@ -187,9 +190,19 @@ async def attention(request: Request) -> dict:
                    for a in appts]
         pending += [{"kind": "token", "id": t.id, "patient_name": t.patient_name, "phone": t.phone,
                      "doctor": (biz.provider(t.provider_id).name if biz.provider(t.provider_id) else t.provider_id),
-                     "when": f"Token {t.number}, {t.day} {t.session}", "call_id": t.call_id} for t in tokens]
+                     "when": f"Token {t.number} · {_token_when(biz, t, now)}", "call_id": t.call_id} for t in tokens]
     return {"pilot_mode": biz.pilot_mode, "follow_ups": follow, "pending": pending,
             "setup_warnings": setup_warnings(biz, state.notifier.status())}
+
+
+def _token_when(biz, t, now: datetime) -> str:
+    """"today, morning OPD" rather than "2026-12-25 09:00"."""
+    from datetime import date as _date
+
+    day = _date.fromisoformat(t.day)
+    s = next((x for x in biz.opd_sessions(day) if x.key == t.session), None)
+    return f"{day_name(day, now.date()).lower() if (day - now.date()).days in (0, 1) else day_name(day, now.date())}, " \
+           f"{s.label if s else t.session} OPD"
 
 
 PLACEHOLDER_NUMBERS = {"+919000000000", "+919000000001"}  # the example numbers in the clinic templates

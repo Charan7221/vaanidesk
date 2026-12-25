@@ -149,7 +149,7 @@
       <dl class="kv">
         <dt>When</dt><dd>${new Date(a.start.slice(0, 10) + "T00:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" })}, ${nice(a.start.slice(11, 16))} – ${nice(a.end.slice(11, 16))}</dd>
         <dt>Doctor</dt><dd>${esc(a.provider)}</dd>
-        <dt>Phone</dt><dd>${esc(a.phone || "–")}</dd>
+        <dt>Phone</dt><dd>${a.phone ? `<a href="tel:${esc(a.phone)}">${esc(window.VD ? VD.phone(a.phone) : a.phone)}</a>` : "–"}</dd>
         <dt>Reason</dt><dd>${esc(a.reason || "–")}</dd>
         <dt>Booked by</dt><dd>${esc(a.booked_by)}</dd>
         <dt>Fee</dt><dd>${esc(a.fee || "–")}</dd>

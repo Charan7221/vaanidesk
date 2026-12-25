@@ -20,13 +20,14 @@ async def wait_for(cond, timeout=3.0):
     raise AssertionError("condition not met in time")
 
 
-async def make_session(db, business, executor, llm, tts=None, language="en-IN"):
+async def make_session(db, business, executor, llm, tts=None, language="en-IN", channel="browser"):
     call = await db.create_call(channel="browser", caller="+919999999999")
     ctx = ToolContext(call_id=call.id, channel="browser", caller_phone="+919999999999", language=language)
     stt = FakeSTT()
     deps = SessionDeps(business=business, db=db, stt=stt, llm=llm, tts=tts or FakeTTS(), tools=executor,
                        end_of_turn_delay_ms=10)
     transport = FakeTransport()
+    transport.channel = channel
     session = CallSession(deps, transport, ctx)
     await session.start()
     return session, transport, stt.streams[0]
@@ -267,7 +268,7 @@ async def test_doctor_name_in_english_letters_keeps_hindi_call(db, business, exe
 
 async def test_greeting_tells_callers_every_language_in_its_own_voice(db, business, executor):
     tts = FakeTTS()
-    session, transport, _ = await make_session(db, business, executor, FakeLLM(), tts=tts)
+    session, transport, _ = await make_session(db, business, executor, FakeLLM(), tts=tts, channel="phone")
     await wait_for(lambda: session._response.done())
     shown = transport.of_type("assistant")[0]["text"]
     assert shown.startswith("Hello! Thank you for calling Sunrise Family Clinic")
@@ -386,3 +387,12 @@ async def test_goodbye_is_said_once_when_the_agent_hangs_up(db, business, execut
     await wait_for(lambda: session.closed.is_set())
     replies = [e["text"] for e in transport.of_type("assistant") if e.get("final")][1:]  # skip the greeting
     assert replies == ["Thank you for calling. Goodbye!"]
+
+
+async def test_website_chat_greets_in_one_language(db, business, executor):
+    tts = FakeTTS()
+    session, transport, _ = await make_session(db, business, executor, FakeLLM(), tts=tts)
+    await wait_for(lambda: session._response.done())
+    assert [s.language for s in tts.streams] == ["en-IN"]
+    assert "नमस्ते" not in transport.of_type("assistant")[0]["text"]
+    await session.close()

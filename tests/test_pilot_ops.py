@@ -201,3 +201,10 @@ async def test_call_writes_finish_even_if_the_caller_is_cancelled(db):
         from app.db import Turn
         assert [t.text for t in (await s.execute(select(Turn))).scalars()] == ["hello"]
     await db.add_turn(call.id, "assistant", "still works")  # the database is not left locked
+
+
+def test_browser_chat_greets_once(business):
+    """The website chat greets in one language; phone calls keep the clinic's setting."""
+    multi = business.model_copy(update={"multilingual_greeting": "full"})
+    assert len(greeting_segments(multi, "en-IN", single=True)) == 1
+    assert len(greeting_segments(multi, "en-IN")) >= len(greeting_segments(multi, "en-IN", single=True))

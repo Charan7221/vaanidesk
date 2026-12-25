@@ -50,13 +50,14 @@ def outage_message(language: str, action: str) -> str:
     return OUTAGE[lang].format(action=OUTAGE_ACTION[action][lang])
 
 
-def greeting_segments(biz: Business, language: str | None = None) -> list[tuple[str, str]]:
+def greeting_segments(biz: Business, language: str | None = None, single: bool = False) -> list[tuple[str, str]]:
     """[(language, text), ...] spoken in order, each with that language's voice.
 
     multilingual_greeting:
       "full"  -> the same full greeting in every supported language (chosen language first)
       "short" -> full greeting in one language + "you can also speak X" lines
       "off"   -> one language only
+    single=True: one language whatever the setting (the web chat, where the patient already picked it).
     """
     lang = language or (biz.languages[0] if biz.languages else "en-IN")
     order = [lang] + [other for other in biz.languages if other != lang]
@@ -64,7 +65,7 @@ def greeting_segments(biz: Business, language: str | None = None) -> list[tuple[
     def full(code: str) -> str:
         return GREETINGS.get(code, GREETINGS["en-IN"]).format(name=biz.name, assistant=biz.assistant_name)
 
-    mode = biz.multilingual_greeting
+    mode = "off" if single else biz.multilingual_greeting
     if mode == "full":
         segments = [(code, full(code)) for code in order if code in GREETINGS]
     elif mode == "short":

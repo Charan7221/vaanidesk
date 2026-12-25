@@ -11,16 +11,15 @@
 
   async function load() {
     const d = await api("/api/knowledge");
-    $("backend").innerHTML = `Search: <span class="badge">keywords (BM25)</span> + ` +
-      (d.embedding_model ? `<span class="badge ok">vectors · ${esc(d.embedding_model)} · ${esc(d.vector_backend)}</span>`
-                         : `<span class="badge warn">no embedding model (keyword search only)</span>`);
+    // Staff don't need search internals; keep them in a small "technical details" note.
+    $("backend").innerHTML = `<summary>Technical details</summary>Search: keywords (BM25)` +
+      (d.embedding_model ? ` + meaning search (${esc(d.embedding_model)}, ${esc(d.vector_backend)})` : `. Meaning search is off (no embedding model set).`);
     $("docs").innerHTML = d.documents.map(doc => `<tr>
         <td><b>${esc(doc.source)}</b></td>
-        <td>${doc.origin === "upload" ? "uploaded" : "knowledge/ folder"}</td>
+        <td>${doc.origin === "upload" ? "Uploaded here" : "Built in (setup files)"}</td>
         <td>${doc.chunks}</td>
-        <td>${doc.embedded ? '<span class="badge ok">keywords + vectors</span>' : '<span class="badge">keywords</span>'}</td>
-        <td>${doc.origin === "upload" ? `<button data-del="${esc(doc.source)}">Delete</button>` : ""}</td>
-      </tr>`).join("") || `<tr><td colspan="5" class="muted">No documents yet.</td></tr>`;
+        <td class="row-actions">${doc.origin === "upload" ? `<button class="mini" data-del="${esc(doc.source)}">Delete</button>` : ""}</td>
+      </tr>`).join("") || `<tr><td colspan="4" class="empty">No documents yet. Upload your fee list, insurance panel or clinic rules so the receptionist can answer from them.</td></tr>`;
     document.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
       if (!confirm(`Delete ${b.dataset.del}?`)) return;
       await api(`/api/knowledge/${encodeURIComponent(b.dataset.del)}`, { method: "DELETE" });
@@ -34,10 +33,10 @@
     if (!file) return;
     const body = new FormData();
     body.append("file", file);
-    $("uploadMsg").textContent = "Indexing…";
+    $("uploadMsg").textContent = "Reading the document…";
     try {
       const r = await api("/api/knowledge", { method: "POST", body });
-      $("uploadMsg").textContent = `Added ${r.source} (${r.chunks} chunks).`;
+      $("uploadMsg").textContent = `Added ${r.source}. The receptionist can answer from it now.`;
       $("file").value = "";
       load();
     } catch (ex) { $("uploadMsg").textContent = ex.message; }
@@ -47,10 +46,8 @@
     e.preventDefault();
     const r = await api(`/api/knowledge/search?q=${encodeURIComponent($("q").value)}&k=3`);
     $("results").innerHTML = r.results.map((h, i) => `<div class="hit">
-        <div class="small"><b>${i + 1}. ${esc(h.citation)}</b>
-          <span class="badge">keyword ${h.keyword}</span>
-          ${h.similarity === null ? "" : `<span class="badge">similarity ${h.similarity}</span>`}</div>
-        <div class="small muted">${esc(h.text)}</div></div>`).join("") || `<p class="muted">Nothing found.</p>`;
+        <div class="small"><b>${esc(h.citation)}</b>${i === 0 ? ' <span class="badge ok">Best match</span>' : ""}</div>
+        <div class="small muted">${esc(h.text)}</div></div>`).join("") || `<p class="muted">Nothing in your documents matches that. The receptionist would offer to have staff call the patient back.</p>`;
   };
-  load().catch(e => ($("docs").innerHTML = `<tr><td colspan="5">${esc(e.message)}</td></tr>`));
+  load().catch(e => ($("docs").innerHTML = `<tr><td colspan="4">${esc(e.message)}</td></tr>`));
 })();

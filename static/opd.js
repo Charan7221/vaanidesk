@@ -20,74 +20,90 @@
   let data = null;
 
   // ------------------------------------------------------------ rendering
+  const phone = (p) => (window.VD ? VD.phone(p) : p || "");
+  const btn = (attrs, label, cls = "mini") => `<button type="button" class="${cls}" ${attrs}>${label}</button>`;
+  // One obvious action per patient (what the desk does next); the rarer ones under "More".
+  const actionCell = (primary, more) => `<div class="row-actions">${primary || ""}` +
+    (more.length ? `<details class="more"><summary aria-label="More actions">More</summary><div class="menu">${more.join("")}</div></details>` : "") + `</div>`;
+
+  function feeBadge(t, togglable) {
+    if (t.fee_type == null) return "";
+    if (t.fee_type === "follow_up" && !t.fee_amount) return `<span class="badge ok">Free follow-up</span>`;
+    if (!t.fee_amount) return `<span class="badge muted-badge">No fee</span>`;
+    const amt = `${esc(data.currency)}${t.fee_amount}`;
+    if (!togglable) return `<span class="badge">${amt}</span>`;
+    return t.paid
+      ? `<button type="button" class="badge ok fee" data-token="${esc(t.id)}" data-status="unpaid" title="Paid. Tap to undo">${amt} paid</button>`
+      : `<button type="button" class="badge warn fee" data-token="${esc(t.id)}" data-status="paid" title="Tap when the patient has paid">${amt} due</button>`;
+  }
+
   function tokenRow(t) {
     const [label, cls] = STATUS[t.status] || [t.status, ""];
-    const actions = [];
+    const T = (status, text, c) => btn(`data-token="${esc(t.id)}" data-status="${status}"`, text, c);
     const unconfirmed = t.confirmed === false && ["waiting", "in_consultation"].includes(t.status);
-    if (unconfirmed) actions.push(["confirm", "Confirm"], ["reject", "Reject"]);
-    if (t.status === "waiting") actions.push(["in_consultation", "Call in"], ["skipped", "Missed"]);
-    if (t.status === "in_consultation") actions.push(["done", "Done"]);
-    if (t.status === "skipped" || t.status === "done") actions.push(["waiting", "Back to queue"]);
-    if (t.status === "waiting" || t.status === "skipped") actions.push(["cancelled", "Cancel"]);
-    const who = [t.age ? `${t.age} y` : "", t.reason || ""].filter(Boolean).join(" · ");
-    const meta = [t.phone || "", `${t.source === "call" ? "AI call" : "Desk"} ${t.created_at}`].filter(Boolean).join(" · ");
-    const free = t.fee_type === "follow_up" && !t.fee_amount;
-    const fee = t.fee_type == null ? "" : free ? `<span class="badge ok">Free follow-up</span>`
-      : t.paid ? `<span class="badge ok">${esc(data.currency)}${t.fee_amount} paid</span>`
-      : `<span class="badge warn">${esc(data.currency)}${t.fee_amount}${t.fee_type === "follow_up" ? " follow-up" : ""} due</span>`;
-    if (t.fee_type != null && !free && t.status !== "cancelled") actions.push([t.paid ? "unpaid" : "paid", t.paid ? "Undo paid" : "Mark paid"]);
+    let primary = "", more = [];
+    if (unconfirmed) { primary = T("confirm", "Confirm", "mini primary"); more.push(T("reject", "Reject")); }
+    else if (t.status === "waiting") { primary = T("in_consultation", "Call in", "mini primary"); more.push(T("skipped", "Missed turn")); }
+    else if (t.status === "in_consultation") primary = T("done", "Done", "mini primary");
+    else if (t.status === "skipped" || t.status === "done") more.push(T("waiting", "Back to queue"));
+    if (t.status === "waiting" || t.status === "skipped") more.push(T("cancelled", "Cancel token", "mini danger-text"));
+    const who = [t.age ? `${t.age} y` : "", t.reason || ""].filter(Boolean).join(", ");
+    const meta = [phone(t.phone), `${t.source === "call" ? "phone" : "desk"} ${t.created_at}`].filter(Boolean).join(" · ");
     return `<tr class="${t.status === "in_consultation" ? "is-serving" : ""}${["done", "cancelled"].includes(t.status) ? " is-past" : ""}">
-      <td class="tok">${t.number}</td>
-      <td><b>${esc(t.patient_name)}</b>${who ? ` <span class="small muted">${esc(who)}</span>` : ""}<div class="small muted">${esc(meta)}</div></td>
-      <td class="state"><span class="badge ${cls}">${label}</span> ${unconfirmed ? `<span class="badge warn" title="Pilot mode: the AI gave this token, staff haven't confirmed it yet">Not confirmed</span>` : ""} ${fee}
-        <div class="actions">${actions.map(([s, l]) => `<button class="mini" data-token="${esc(t.id)}" data-status="${s}">${l}</button>`).join("")}</div></td>
+      <td class="tok"><span class="tok-num">${t.number}</span></td>
+      <td class="who"><b>${esc(t.patient_name)}</b>${who ? ` <span class="muted">${esc(who)}</span>` : ""}<div class="small muted">${esc(meta)}</div></td>
+      <td class="state"><span class="badge ${cls}">${label}</span>${unconfirmed ? ` <span class="badge mark" title="Pilot mode: staff haven't confirmed this AI token yet">Needs confirming</span>` : ""}
+        ${feeBadge(t, t.status !== "cancelled")}</td>
+      <td class="act">${actionCell(primary, more)}</td>
     </tr>`;
   }
 
   const VISIT = { null: ["Expected", ""], arrived: ["Arrived", "ok"], done: ["Seen", "muted-badge"], no_show: ["No-show", "bad"] };
   function apptRow(a) {
     const [label, cls] = VISIT[a.visit] || VISIT.null;
+    const A = (v, text, c) => btn(`data-appt="${esc(a.id)}" data-visit="${v}"`, text, c);
     const pending = a.confirmed === false;
-    const actions = [];
-    if (pending) actions.push(["confirm", "Confirm"], ["reject", "Reject"]);
-    if (!a.visit) actions.push(["arrived", "Arrived"], ["no_show", "No-show"]);
-    if (a.visit === "arrived") actions.push(["done", "Seen"]);
-    if (a.visit) actions.push(["", "Undo"]);
-    const fee = a.fee_type == null ? "" : a.fee_type === "follow_up" && !a.fee_amount ? `<span class="badge ok">Free follow-up</span>`
-      : `<span class="badge">${esc(data.currency)}${a.fee_amount}</span>`;
+    let primary = "", more = [];
+    if (pending) { primary = A("confirm", "Confirm", "mini primary"); more.push(A("reject", "Reject")); }
+    else if (!a.visit) { primary = A("arrived", "Arrived", "mini primary"); more.push(A("no_show", "No-show")); }
+    else if (a.visit === "arrived") primary = A("done", "Seen", "mini primary");
+    if (a.visit) more.push(A("", "Undo"));
     return `<tr class="is-appt${a.visit === "done" || a.visit === "no_show" ? " is-past" : ""}">
-      <td class="tok appt-time" title="Fixed-time appointment">${nice(a.time)}</td>
-      <td><b>${esc(a.patient_name)}</b> <span class="badge appt-badge">Appointment</span>${a.reason ? ` <span class="small muted">${esc(a.reason)}</span>` : ""}
-        <div class="small muted">${esc([a.phone || "", a.source === "call" ? "AI call" : "Desk"].filter(Boolean).join(" · "))}</div></td>
-      <td class="state"><span class="badge ${cls}">${label}</span> ${pending ? `<span class="badge warn" title="Pilot mode: staff haven't confirmed this AI booking yet">Not confirmed</span>` : ""} ${fee}
-        <div class="actions">${actions.map(([v, l]) => `<button class="mini" data-appt="${esc(a.id)}" data-visit="${v}">${l}</button>`).join("")}</div></td>
+      <td class="tok"><span class="appt-time" title="Fixed-time appointment">${nice(a.time)}</span></td>
+      <td class="who"><b>${esc(a.patient_name)}</b> <span class="badge appt-badge">Appointment</span>${a.reason ? ` <span class="muted">${esc(a.reason)}</span>` : ""}
+        <div class="small muted">${esc([phone(a.phone), a.source === "call" ? "phone" : "desk"].filter(Boolean).join(" · "))}</div></td>
+      <td class="state"><span class="badge ${cls}">${label}</span>${pending ? ` <span class="badge mark" title="Pilot mode: staff haven't confirmed this AI booking yet">Needs confirming</span>` : ""} ${feeBadge(a, false)}</td>
+      <td class="act">${actionCell(primary, more)}</td>
     </tr>`;
   }
 
   function sessionCard(doc, s) {
     const flags = [];
     if (s.cancelled) flags.push(`<span class="badge bad">Cancelled${s.note ? ": " + esc(s.note) : ""}</span>`);
-    else if (s.delay_minutes) flags.push(`<span class="badge warn">Running ${s.delay_minutes} min late</span>`);
-    if (s.ended) flags.push(`<span class="badge">Ended</span>`);
-    else if (!s.accepting_tokens && !s.cancelled) flags.push(`<span class="badge">Phone tokens closed</span>`);
+    else if (s.delay_minutes) flags.push(`<span class="badge mark">Running ${s.delay_minutes} min late</span>`);
+    if (s.ended) flags.push(`<span class="badge muted-badge">Ended</span>`);
+    else if (!s.accepting_tokens && !s.cancelled) flags.push(`<span class="badge muted-badge">Phone tokens closed</span>`);
     const key = `data-doc="${esc(doc.id)}" data-session="${esc(s.session)}"`;
+    const label = s.label[0].toUpperCase() + s.label.slice(1);
     return `<section class="panel opd-session${s.cancelled ? " is-cancelled" : ""}">
       <div class="opd-head">
-        <div><h2>${esc(doc.name)} <span class="muted small">${esc(doc.department || doc.specialty)}</span></h2>
-          <div class="small muted">${esc(s.label[0].toUpperCase() + s.label.slice(1))} OPD · ${nice(s.from)} – ${nice(s.to)} ${flags.join(" ")}</div></div>
-        <div class="serving"><div class="small muted">Now serving</div><div class="num">${s.now_serving ?? "–"}</div></div>
+        <div class="opd-title"><h2>${esc(doc.name)}</h2>
+          <div class="muted">${esc(doc.department || doc.specialty)} · ${esc(label)} OPD, ${nice(s.from)} to ${nice(s.to)}</div>
+          <div class="opd-stats"><span><b>${s.waiting}</b> waiting</span><span><b>${s.issued}</b> token${s.issued === 1 ? "" : "s"}</span><span><b>${s.appointments.length}</b> appointment${s.appointments.length === 1 ? "" : "s"}</span>${s.new_token_estimated_turn ? `<span>Next walk-in seen about <b>${esc(s.new_token_estimated_turn)}</b></span>` : ""}</div>
+          ${flags.length ? `<div class="opd-flags">${flags.join(" ")}</div>` : ""}</div>
+        <div class="ticket" aria-label="Now serving token ${s.now_serving ?? "none"}"><span>Now serving</span><b>${s.now_serving ?? "–"}</b></div>
       </div>
-      <div class="opd-stats small"><span><b>${s.waiting}</b> waiting</span><span><b>${s.issued}</b> token${s.issued === 1 ? "" : "s"} issued</span><span><b>${s.appointments.length}</b> appointment${s.appointments.length === 1 ? "" : "s"}</span>${s.new_token_estimated_turn ? `<span>Next new token ≈ <b>${esc(s.new_token_estimated_turn)}</b></span>` : ""}</div>
-      <div class="opd-actions">
-        <button class="primary" data-act="next" ${key} ${s.waiting || s.now_serving ? "" : "disabled"}>Next patient</button>
-        <button data-act="walkin" ${key} ${s.ended || s.cancelled ? "disabled" : ""}>+ Walk-in token</button>
+      <div class="opd-bar">
+        <button class="primary next-btn" data-act="next" ${key} ${s.waiting || s.now_serving ? "" : "disabled"}>Next patient</button>
+        <button data-act="walkin" ${key} ${s.ended || s.cancelled ? "disabled" : ""}>Walk-in token</button>
         <button data-act="late" ${key}>${s.delay_minutes ? "Change delay" : "Doctor late"}</button>
-        <button data-act="${s.cancelled ? "reopen" : "cancel"}" ${key} class="${s.cancelled ? "" : "danger-outline"}">${s.cancelled ? "Reopen OPD" : "Cancel OPD"}</button>
+        <details class="more"><summary aria-label="More session actions">More</summary><div class="menu">
+          <button type="button" data-act="${s.cancelled ? "reopen" : "cancel"}" ${key} class="${s.cancelled ? "" : "danger-text"}">${s.cancelled ? "Reopen this OPD" : "Cancel this OPD"}</button></div></details>
       </div>
       ${s.tokens.length || s.appointments.length ? `<div class="table-wrap"><table class="opd-table">
-        <thead><tr><th>Token / time</th><th>Patient</th><th>Status</th></tr></thead>
+        <thead><tr><th>Token</th><th>Patient</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>${s.appointments.map(apptRow).join("")}${s.tokens.map(tokenRow).join("")}</tbody></table></div>`
-        : `<p class="small muted">No tokens or appointments yet.</p>`}
+        : `<p class="empty">No patients yet. Give a walk-in a token, or wait for phone bookings.</p>`}
     </section>`;
   }
 
@@ -160,6 +176,8 @@
   $("doctors").addEventListener("click", async (e) => {
     const btn = e.target.closest("button");
     if (!btn || btn.disabled) return;
+    const menu = btn.closest("details.more");
+    if (menu) menu.open = false;
     try {
       if (btn.dataset.appt) {
         const v = btn.dataset.visit;

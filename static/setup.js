@@ -25,9 +25,9 @@
       field("Transfer calls to (staff number)", "handoff_number", cfg.handoff_number),
       field("Emergency / ambulance number", "emergency_number", cfg.emergency_number),
       `<div class="field">Languages<div>${Object.entries(LANGS).map(([k, v]) => check(v, "lang_" + k, cfg.languages.includes(k))).join(" ")}</div></div>`,
-      `<label class="field">Greeting<select name="multilingual_greeting">${["full", "short", "off"].map(m => `<option ${cfg.multilingual_greeting === m ? "selected" : ""}>${m}</option>`).join("")}</select></label>`,
+      `<label class="field">Phone greeting<select name="multilingual_greeting">${[["full", "Full greeting in every language"], ["short", "One language + \"you can also speak…\""], ["off", "Clinic's first language only"]].map(([m, l]) => `<option value="${m}" ${cfg.multilingual_greeting === m ? "selected" : ""}>${l}</option>`).join("")}</select></label>`,
     ].join("");
-    $("hours").innerHTML = DAYS.map(d => field(DAY_NAMES[d], "hours_" + d, (cfg.hours[d] || []).map(w => w.join("-")).join(", "), "text", 'placeholder="closed"')).join("");
+    $("hours").innerHTML = DAYS.map(hourRow).join("");
     renderDoctors(); renderDepts(); renderFaq();
     const f = cfg.fees;
     $("fees").innerHTML = [field("Currency", "currency", f.currency), field("Default consultation fee", "consultation_fee", f.consultation_fee, "number", 'min="0"'),
@@ -55,6 +55,61 @@
       field("Phone tokens stop before session end (minutes)", "opd_stop", o.stop_before_end_minutes, "number", 'min="0"'),
       field("Tokens up to (days ahead)", "opd_advance", o.advance_days, "number", 'min="0"'),
     ].join("");
+  }
+
+  // ---- opening hours: a switch per day, time pickers per session (each session = one OPD)
+  const sess = ([from, to]) => `<span class="hwin"><input type="time" class="hfrom" value="${esc(from)}" aria-label="Opens" step="300" />` +
+    `<span class="muted">to</span><input type="time" class="hto" value="${esc(to)}" aria-label="Closes" step="300" />` +
+    `<button type="button" class="icon-mini hdel" aria-label="Remove this session">×</button></span>`;
+  function hourRow(d) {
+    const w = cfg.hours[d] || [];
+    return `<div class="hrow${w.length ? "" : " closed"}" data-day="${d}">
+      <span class="hday">${DAY_NAMES[d]}</span>
+      <label class="switch"><input type="checkbox" class="hopen" ${w.length ? "checked" : ""} /><span>${w.length ? "Open" : "Closed"}</span></label>
+      <div class="hsess">${w.map(sess).join("")}<button type="button" class="mini hadd">Add session</button></div>
+      ${d === "mon" ? `<button type="button" class="mini hcopy">Copy to Tue–Sat</button>` : ""}</div>`;
+  }
+  $("hours").addEventListener("click", (e) => {
+    const row = e.target.closest(".hrow");
+    if (!row) return;
+    if (e.target.closest(".hadd")) {
+      const last = [...row.querySelectorAll(".hto")].pop();
+      const from = last ? last.value : "09:00";
+      const [h, m] = from.split(":").map(Number);
+      const to = `${String(Math.min(h + 3, 23)).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+      e.target.insertAdjacentHTML("beforebegin", sess([last ? `${String(Math.min(h + 1, 22)).padStart(2, "0")}:00` : "09:00", last ? to : "13:00"]));
+    }
+    if (e.target.closest(".hdel")) {
+      e.target.closest(".hwin").remove();
+      if (!row.querySelector(".hwin")) setOpen(row, false);
+    }
+    if (e.target.closest(".hcopy")) {
+      const html = [...row.querySelectorAll(".hwin")].map(w => sess([w.querySelector(".hfrom").value, w.querySelector(".hto").value])).join("");
+      ["tue", "wed", "thu", "fri", "sat"].forEach(d => {
+        const r2 = $("hours").querySelector(`[data-day="${d}"]`);
+        r2.querySelectorAll(".hwin").forEach(x => x.remove());
+        r2.querySelector(".hadd").insertAdjacentHTML("beforebegin", html);
+        setOpen(r2, !!html);
+      });
+    }
+  });
+  $("hours").addEventListener("change", (e) => {
+    const row = e.target.closest(".hrow");
+    if (e.target.classList.contains("hopen")) {
+      if (e.target.checked && !row.querySelector(".hwin")) row.querySelector(".hadd").insertAdjacentHTML("beforebegin", sess(["09:00", "13:00"]));
+      setOpen(row, e.target.checked);
+    }
+    if (e.target.matches(".hfrom, .hto")) checkWin(e.target.closest(".hwin"));
+  });
+  function setOpen(row, open) {
+    row.classList.toggle("closed", !open);
+    row.querySelector(".hopen").checked = open;
+    row.querySelector(".switch span").textContent = open ? "Open" : "Closed";
+  }
+  function checkWin(w) {
+    const bad = w.querySelector(".hfrom").value >= w.querySelector(".hto").value;
+    w.querySelectorAll("input").forEach(i => i.classList.toggle("bad-input", bad));
+    return !bad;
   }
 
   function deptOptions(sel) {
@@ -87,14 +142,16 @@
   }
 
   // read the forms back into cfg
-  function collect() {
+  function collect(strict = false) {
     const v = (name) => document.querySelector(`[name="${name}"]`);
     ["name", "assistant_name", "address", "phone", "handoff_number", "emergency_number", "staff_alert_phone"].forEach(k => cfg[k] = v(k).value.trim());
     cfg.multilingual_greeting = v("multilingual_greeting").value;
     cfg.languages = Object.keys(LANGS).filter(k => v("lang_" + k).checked);
     DAYS.forEach(d => {
-      const raw = v("hours_" + d).value.trim();
-      cfg.hours[d] = raw ? raw.split(",").map(r => r.trim().split("-").map(t => t.trim().padStart(5, "0"))) : [];
+      const row = $("hours").querySelector(`[data-day="${d}"]`);
+      const wins = row.classList.contains("closed") ? [] : [...row.querySelectorAll(".hwin")];
+      if (!wins.map(checkWin).every(Boolean) && strict) throw new Error(`${DAY_NAMES[d]}: each session must open before it closes`);
+      cfg.hours[d] = wins.map(w => [w.querySelector(".hfrom").value, w.querySelector(".hto").value]).sort();
     });
     cfg.providers = [...$("doctors").querySelectorAll("tr")].map(tr => {
       const g = (k) => tr.querySelector(`[data-k="${k}"]`).value.trim();
@@ -130,8 +187,9 @@
   $("addDept").onclick = () => { collect(); cfg.departments.push({ id: "", name: "", treats: [], default: false }); render(); };
   $("addFaq").onclick = () => { collect(); cfg.faq.push({ q: "", a: "" }); render(); };
   $("save").onclick = async () => {
-    collect();
-    $("status").className = "small"; $("status").textContent = "Saving…";
+    $("status").className = "small";
+    try { collect(true); } catch (ex) { $("status").textContent = ex.message; $("status").classList.add("err"); return; }
+    $("status").textContent = "Saving…";
     try { await api("/api/setup", { method: "PUT", body: JSON.stringify({ config: cfg }) }); $("status").textContent = "Saved. New calls use these settings now."; $("status").classList.add("ok-text"); $("fileNote").hidden = true; }
     catch (ex) { $("status").textContent = ex.message; $("status").classList.add("err"); }
   };

@@ -126,7 +126,9 @@ class CallSession:
             raise RuntimeError(f"Could not connect to speech-to-text ({type(self.d.stt).__name__}): {exc}") from exc
         self._tasks.append(asyncio.create_task(self._stt_loop()))
         self._tasks.append(asyncio.create_task(self._watchdog()))
-        segments = greeting_segments(self.d.business, self.ctx.language)
+        # The web chat's patient already chose a language; a phone caller hasn't, so they hear every language.
+        segments = greeting_segments(self.d.business, self.ctx.language,
+                                     single=getattr(self.t, "channel", "") == "browser")
         text = " ".join(t for _, t in segments)
         self.messages.append({"role": "assistant", "content": text})
         await self.d.db.add_turn(self.ctx.call_id, "assistant", text, language=self.ctx.language)
