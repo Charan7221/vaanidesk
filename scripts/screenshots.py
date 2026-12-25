@@ -45,15 +45,25 @@ class SentChannel:
         return True, None
 
 
+def demo_day(today: date) -> date:
+    """The next weekday (clinics in the sample data have no evening OPD at weekends)."""
+    d = today + timedelta(days=1)
+    while d.weekday() >= 5:
+        d += timedelta(days=1)
+    return d
+
+
 def demo_llm(today: date) -> FakeLLM:
-    tomorrow = (today + timedelta(days=1)).isoformat()
+    day = demo_day(today)
+    tomorrow, dayname = day.isoformat(), day.strftime("%A")
     return FakeLLM([
         tool("check_availability", "c1", date=tomorrow, part_of_day="evening"),
-        text("Tomorrow evening Dr. Srinivasa Rao is free from five o'clock and Dr. Lakshmi Devi from five twenty. "
+        text(f"{dayname} evening Dr. Srinivasa Rao is free from five o'clock and Dr. Lakshmi Devi from five twenty. "
              "Which doctor and time would you like?"),
         tool("book_appointment", "c2", patient_name="Sai Charan", date=tomorrow, time="17:20",
              provider_id="dr-rao", phone="9000012345", reason="fever and body pain"),
-        text("Your appointment with Dr. Srinivasa Rao is requested for tomorrow at five twenty in the evening. "
+        text("Your appointment with Dr. Srinivasa Rao is requested for "
+             f"{dayname} at five twenty in the evening. "
              "The consultation fee is four hundred rupees. The clinic will confirm it on WhatsApp shortly."),
         tool("get_opd_token", "c3", provider_id="dr-lakshmi", patient_name="Aarav", age=6, reason="cough",
              phone="9000012345"),
@@ -246,7 +256,7 @@ async def shoot(state: AppState, today: date) -> None:
         await page.goto(f"{BASE}/demo")
         await page.wait_for_timeout(800)
         for msg, expect, shot in [
-                ("Book an appointment tomorrow evening", "Which doctor", "demo-choices"),
+                (f"Book an appointment on {demo_day(today).strftime('%A')} evening", "Which doctor", "demo-choices"),
                 ("Dr. Rao at 5:20 please. I'm Sai Charan, 90000 12345. Fever and body pain.", "is requested", "demo"),
                 ("Also an OPD token today for my son Aarav, 6 years, cough", "token 4", "demo-token")]:
             await page.fill("#textInput", msg)
@@ -257,6 +267,13 @@ async def shoot(state: AppState, today: date) -> None:
             if shot:
                 await page.evaluate("document.getElementById('chatBody').scrollTop = 1e6")
                 await snap(shot)
+            if shot == "demo":  # the "Add to calendar" choices must open and be visible
+                await page.click("details.cal-menu summary")
+                await page.wait_for_timeout(200)
+                assert await page.is_visible("text=Google Calendar"), "calendar options not visible"
+                await page.evaluate("document.getElementById('chatBody').scrollTop = 1e6")
+                await snap("demo-calendar")
+                await page.click("details.cal-menu summary")
         await page.set_viewport_size({"width": 1440, "height": 900})
 
         # staff pages as the clinic owner
@@ -299,7 +316,7 @@ async def shoot(state: AppState, today: date) -> None:
         state.llm.script = demo_llm(today).script
         await page.goto(f"{BASE}/demo")
         await page.wait_for_timeout(800)
-        await page.fill("#textInput", "Book an appointment tomorrow evening")
+        await page.fill("#textInput", f"Book an appointment on {demo_day(today).strftime('%A')} evening")
         await page.press("#textInput", "Enter")
         await page.wait_for_function("document.querySelector('#messages').innerText.includes('Which doctor')",
                                      timeout=15000)

@@ -217,9 +217,10 @@ body.chat-page { height: 100dvh; display: flex; flex-direction: column; overflow
   background: var(--accent); color: #fff; border: 1px solid var(--accent); }
 .cal-menu summary::-webkit-details-marker { display: none; }
 .cal-menu summary::after { content: " ▾"; font-size: 11px; }
-.cal-pop { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; min-width: 180px; display: grid; padding: 4px;
-  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(21, 27, 48, .14); }
-.cal-pop a, .card-actions .cal-pop button { text-align: left; padding: 8px 10px; border: 0; border-radius: 7px; background: transparent;
+.cal-pop { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; padding: 8px; background: var(--panel-2); border-radius: 10px; }
+.cal-menu[open] { flex-basis: 100%; }  /* opens inside the card (the card clips anything outside it) */
+.cal-menu[open] summary { display: inline-block; }
+.cal-pop a, .card-actions .cal-pop button { text-align: left; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
   color: var(--text); font-size: 13.5px; font-weight: 500; text-decoration: none; }
 .cal-pop a:hover, .card-actions .cal-pop button:hover { background: var(--accent-soft); color: var(--accent-ink); }
 /* tap-able answers under the receptionist's question */
