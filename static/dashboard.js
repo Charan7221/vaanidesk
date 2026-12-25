@@ -65,7 +65,8 @@
   }
 
   const KIND = { outage: "AI failed mid-call", abandoned: "Call ended before booking", callback: "Asked for a call back",
-                 transfer_failed: "Transfer failed", rejected: "Booking rejected" };
+                 transfer_failed: "Transfer failed", rejected: "Booking rejected",
+                 message_failed: "Message didn't reach the patient" };
   async function loadAttention() {
     const a = await api("/api/attention");
     const warn = a.setup_warnings || [];

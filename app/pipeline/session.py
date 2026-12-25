@@ -42,7 +42,7 @@ from .prompts import (
     system_prompt,
     voice_down_message,
 )
-from .text import SentenceChunker, detect_script_language, looks_unfinished
+from .text import SentenceChunker, detect_romanized, detect_script_language, looks_unfinished
 from .trace import TurnTrace
 
 log = logging.getLogger(__name__)
@@ -97,6 +97,8 @@ def _missing_args(tc) -> bool:
 
 class CallSession:
     def __init__(self, deps: SessionDeps, transport, ctx: ToolContext):
+        self.romanized = False  # typed Hindi/Telugu in English letters: reply in the same style
+        self._typing = False
         self._voice_down = False
         self.d = deps
         self.t = transport
@@ -147,7 +149,11 @@ class CallSession:
     async def feed_text(self, text: str) -> None:
         """Typed input (browser demo): behaves like a finished spoken utterance."""
         await self._on_stt_event(STTEvent("speech_started"))
-        await self._on_stt_event(STTEvent("final", text=text))
+        self._typing = True
+        try:
+            await self._on_stt_event(STTEvent("final", text=text))
+        finally:
+            self._typing = False
         self._schedule_end_of_turn(delay_ms=0)
 
     async def close(self, status: str = "completed") -> None:
@@ -241,6 +247,17 @@ class CallSession:
         switch only when the utterance has enough words AND is written in that
         language's script.
         """
+        if self._typing:
+            # Typed chat: people often write Hindi/Telugu in English letters. Treat that as Hindi/Telugu (not
+            # English) and answer in the same style; native script or a plain English sentence ends it.
+            roman = detect_romanized(text)
+            if roman and roman in self.d.business.languages:
+                if roman != self.ctx.language or not self.romanized:
+                    log.info("[%s] typed %s in English letters", self.ctx.call_id, roman)
+                self.ctx.language, self.romanized = roman, True
+                return
+            if detect_script_language(text, self.ctx.language) != "en-IN":
+                self.romanized = False
         lang = detected or detect_script_language(text, self.ctx.language)
         if lang == self.ctx.language or lang not in self.d.business.languages:
             return
@@ -253,6 +270,7 @@ class CallSession:
             return
         log.info("[%s] language switch %s -> %s", self.ctx.call_id, self.ctx.language, lang)
         self.ctx.language = lang
+        self.romanized = False
 
     def _schedule_end_of_turn(self, delay_ms: int | None = None) -> None:
         if self._turn_timer and not self._turn_timer.done():
@@ -355,7 +373,7 @@ class CallSession:
         self._repair_history()
         # Tell the model the reply language in its instructions (not in the caller's message,
         # where models sometimes repeat it out loud).
-        self.messages[0]["content"] = self._base_prompt + language_rule(self.ctx.language)
+        self.messages[0]["content"] = self._base_prompt + language_rule(self.ctx.language, self.romanized)
         if user_text is not None:  # None = carry on after an interruption without words
             self.messages.append({"role": "user", "content": user_text})
         chunker = SentenceChunker()
@@ -438,7 +456,7 @@ class CallSession:
                     content = " ".join(spoken[round_start:]) or None
                 if tool_calls and not spoken and not all(tc.name in NO_FILLER_TOOLS or _missing_args(tc) for tc in tool_calls):
                     # Nothing said yet and a tool is about to run: fill the silence immediately.
-                    content = filler(self.ctx.language)
+                    content = filler(self.ctx.language, self.romanized)
                     await speak(content)
                 assistant_msg: dict = {"role": "assistant", "content": content}
                 if tool_calls:

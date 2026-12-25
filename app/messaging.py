@@ -12,10 +12,12 @@ Every attempt is written to the message log shown on the dashboard.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import smtplib
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from html import escape
 
@@ -24,6 +26,12 @@ import httpx
 from .config import Settings
 
 log = logging.getLogger(__name__)
+# A message that failed on every channel is tried again after these delays (seconds), then given up and put on
+# the staff follow-up list. Reminders aren't queued (the reminder job already retries every 10 minutes) and
+# neither are one-time codes (a code that arrives half an hour late is useless).
+RETRY_DELAYS = (120, 600, 1800)
+RETRY_KINDS = {"booking", "reschedule", "cancel", "token", "pilot", "manual", "staff_alert", "alert"}
+STAFF_KINDS = {"staff_alert", "alert"}
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 
 
@@ -192,8 +200,28 @@ class Notifier:
                 log.exception("could not write the message log")
 
     async def send(self, *, kind: str, msg: Message, phone: str | None = None, email: str | None = None,
-                   phone_channels: list[str] | None = None, use_email: bool = True) -> dict:
-        """Send to a phone (first channel that works) and/or an email. Returns {"sent": [...], "failed": [...]}."""
+                   phone_channels: list[str] | None = None, use_email: bool = True, retry: bool = True) -> dict:
+        """Send to a phone (first channel that works) and/or an email. Returns {"sent": [...], "failed": [...]}.
+
+        If every channel for the phone (or the email) fails, the message is queued and tried again later."""
+        out = await self._send_once(kind=kind, msg=msg, phone=phone, email=email,
+                                    phone_channels=phone_channels, use_email=use_email)
+        phone_failed = bool(phone) and not _phone_sent(out) and any(c in ("whatsapp", "sms") for c in out["failed"])
+        email_failed = "email" in out["failed"]
+        if retry and (phone_failed or email_failed) and kind in RETRY_KINDS and self.db is not None:
+            try:
+                await self.db.add_message_retry(
+                    kind=kind, phone=phone if phone_failed else None, email=email if email_failed else None,
+                    phone_channels=None if phone_channels is None else json.dumps(phone_channels),
+                    use_email=use_email, message=json.dumps(asdict(msg), ensure_ascii=False),
+                    next_at=datetime.now(UTC) + timedelta(seconds=RETRY_DELAYS[0]))
+                out["retry_queued"] = True
+            except Exception:
+                log.exception("could not queue the message for a retry")
+        return out
+
+    async def _send_once(self, *, kind: str, msg: Message, phone: str | None, email: str | None,
+                         phone_channels: list[str] | None, use_email: bool) -> dict:
         out: dict = {"sent": [], "failed": []}
         if phone:
             tried = False
@@ -235,3 +263,45 @@ class Notifier:
     async def send_message(self, to: str, body: str) -> bool:
         """Compatibility helper for short staff alerts."""
         return bool((await self.send(kind="alert", msg=Message(text=body), phone=to))["sent"])
+
+
+def _phone_sent(out: dict) -> bool:
+    return any(c in ("whatsapp", "sms") for c in out["sent"])
+
+
+def _message_from_json(raw: str) -> Message:
+    data = json.loads(raw)
+    data["lines"] = [tuple(x) for x in data.get("lines") or []]
+    return Message(**data)
+
+
+async def retry_due_messages(db, notifier: Notifier, now: datetime | None = None) -> dict:
+    """Try queued messages again (for the current clinic). Gives up after len(RETRY_DELAYS) retries and puts a
+    patient message on the staff follow-up list, so someone calls the patient instead."""
+    now = now or datetime.now(UTC)
+    out = {"sent": 0, "failed": 0, "gave_up": 0}
+    for row in await db.due_message_retries(now):
+        msg = _message_from_json(row.message)
+        res = await notifier.send(kind=row.kind, msg=msg, phone=row.phone, email=row.email,
+                                  phone_channels=None if row.phone_channels is None else json.loads(row.phone_channels),
+                                  use_email=row.use_email, retry=False)
+        ok = (not row.phone or _phone_sent(res)) and (not row.email or "email" in res["sent"])
+        attempts = row.attempts + 1
+        if ok:
+            await db.update_message_retry(row.id, attempts=attempts, status="sent")
+            out["sent"] += 1
+        elif attempts >= len(RETRY_DELAYS):
+            await db.update_message_retry(row.id, attempts=attempts, status="gave_up")
+            out["gave_up"] += 1
+            if row.kind not in STAFF_KINDS:
+                await db.add_follow_up("message_failed",
+                                       f"Could not send the patient's {row.kind} message after {attempts + 1} tries "
+                                       f"(WhatsApp/SMS/email). Please call them. Message: {msg.log_text[:300]}",
+                                       phone=row.phone)
+        else:
+            await db.update_message_retry(row.id, attempts=attempts,
+                                          next_at=now + timedelta(seconds=RETRY_DELAYS[attempts]))
+            out["failed"] += 1
+    if any(out.values()):
+        log.info("Message retries: %s", out)
+    return out

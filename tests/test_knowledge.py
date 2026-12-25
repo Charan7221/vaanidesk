@@ -200,3 +200,26 @@ async def test_openai_embedder_handles_both_providers_response_shapes(index):
 
     emb = OpenAIEmbedder("k", "m", client=SimpleNamespace(embeddings=Embeddings()), batch_size=2)
     assert await emb.embed(["a", "bbb", "cc"]) == [[1.0, 1.0], [3.0, 1.0], [2.0, 1.0]]
+
+
+@pytest.mark.parametrize("question,missing", [
+    ("Do you do IVF treatment?", "ivf"),
+    ("Is chemotherapy available here?", "chemotherapy"),
+    ("Do you treat cancer?", "cancer"),
+    ("Can I bring my dog to the clinic?", "dog"),
+])
+async def test_question_words_missing_from_every_document_are_flagged(store, question, missing):
+    """Measured: these score like real paraphrased questions, so a score cutoff can't catch them; this can."""
+    assert missing in store.words_not_in_documents(question)
+
+
+async def test_covered_questions_flag_nothing_important(store):
+    assert store.words_not_in_documents("Do I need fasting before a blood sugar test?") == []
+    assert store.words_not_in_documents("Can I pay with PhonePe?") == []
+
+
+async def test_tool_tells_the_model_what_the_documents_dont_cover(store, executor, ctx):
+    executor.knowledge = store
+    r = await executor.run(ctx, "search_clinic_knowledge", {"query": "Do you do IVF treatment?"})
+    assert r.get("words_not_in_any_document") == ["ivf"] or "ivf" in r.get("words_not_in_any_document", [])
+    assert "NONE of the clinic's documents" in r["instruction"]

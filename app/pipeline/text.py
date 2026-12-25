@@ -71,6 +71,47 @@ def detect_script_language(text: str, default: str = "en-IN") -> str:
     return default
 
 
+# Hindi and Telugu typed in English letters ("mujhe kal appointment chahiye", "naaku repu appointment kavali").
+# Strong cues are words that don't occur in English; weak ones are short particles that only count alongside one.
+_ROMAN_CUES = {
+    "hi-IN": (
+        {"mujhe", "mujhko", "mera", "meri", "mere", "humein", "hamein", "aap", "aapka", "aapki", "aapke", "kya", "kyun",
+         "kaise", "kaisa", "kab", "kahan", "kidhar", "kitna", "kitne", "kitni", "chahiye", "chaiye", "chahie", "hai", "hain",
+         "nahi", "nahin", "haan", "theek", "thik", "karna", "karni", "karo", "kardo", "kar", "kariye", "kijiye", "dijiye",
+         "batao", "bataiye", "bataye", "aaj", "kal", "parso", "subah", "shaam", "raat", "baje", "bukhar", "bukhaar",
+         "dard", "khansi", "beti", "bachcha", "bacche", "liye", "mein", "abhi", "wala", "wali", "accha", "acha",
+         "thoda", "dikhana", "dikhane", "milna", "milega", "milegi", "sakte", "sakta", "sakti", "dhanyavaad", "shukriya"},
+        {"ji", "ho", "se", "ko", "ka", "ki", "ke", "na", "toh"},
+    ),
+    "te-IN": (
+        {"naaku", "naku", "nenu", "meeru", "miru", "mee", "meeku", "maku", "kavali", "kaavali", "kavalandi", "undi", "unda",
+         "unnaru", "unnara", "unnai", "ledu", "levu", "repu", "ellundi", "ivala", "ivvala", "eeroju", "ninna", "ela", "enti",
+         "emiti", "enduku", "eppudu", "ekkada", "entha", "cheyandi", "cheyyandi", "cheppandi", "ivvandi", "chudandi",
+         "sare", "avunu", "kaadu", "vaddu", "dhanyavadalu", "bagunnara", "jwaram", "noppi", "daggu", "sayantram",
+         "saayantram", "poddunna", "udayam", "ratri", "garu", "garini", "abbayi", "ammayi", "andi", "chesthara",
+         "chestara", "cheyagalara", "cheyali", "cheyyali", "kosam", "tho", "ayindi", "kada", "matrame", "baaledu"},
+        {"ki", "lo", "ga", "ni", "ra"},
+    ),
+}
+
+
+def detect_romanized(text: str) -> str | None:
+    """'hi-IN' / 'te-IN' when Latin-script text is clearly Hindi or Telugu written in English letters."""
+    if any(ord(c) > 0x7F and c.isalpha() for c in text):  # native script (or other letters): not romanized
+        return None
+    words = set(re.findall(r"[a-z]+", text.lower()))
+    scores = {}
+    for lang, (strong, weak) in _ROMAN_CUES.items():
+        s, w = len(words & strong), len(words & weak)
+        if s >= 2 or (s >= 1 and w >= 1) or (s >= 1 and len(words) <= 2):
+            scores[lang] = s * 2 + w
+    if not scores:
+        return None
+    best = max(scores, key=scores.get)
+    others = [v for k, v in scores.items() if k != best]
+    return best if not others or scores[best] > max(others) else None
+
+
 _UNFINISHED_ENDINGS = {
     # English
     "for", "to", "and", "or", "but", "on", "at", "the", "a", "an", "with", "in", "of", "my", "is", "want",

@@ -248,12 +248,25 @@ FILLERS = {
 NO_FILLER_TOOLS = {"end_call", "transfer_to_human"}
 
 
-def filler(language: str) -> str:
+ROMANIZED_FILLERS = {"hi-IN": "Ji, ek minute rukiye.", "te-IN": "Okka nimisham andi."}
+
+
+def filler(language: str, romanized: bool = False) -> str:
+    if romanized and language in ROMANIZED_FILLERS:
+        return ROMANIZED_FILLERS[language]
     return FILLERS.get(language, FILLERS["en-IN"])
 
 
-def language_rule(language: str) -> str:
+ROMANIZED_EXAMPLE = {"hi-IN": "Aapka appointment kal shaam 5 baje Dr. Rao ke saath hai.",
+                     "te-IN": "Mee appointment repu sayantram 5 ki Dr. Rao garitho undi."}
+
+
+def language_rule(language: str, romanized: bool = False) -> str:
     name = LANGUAGE_NAMES.get(language, language)
+    if romanized and language in ROMANIZED_EXAMPLE:
+        return (f"\n# Current chat language\n{name}, typed in English letters. Reply in {name} written in English "
+                f"letters, the way the patient types (e.g. \"{ROMANIZED_EXAMPLE[language]}\"). Don't switch to "
+                f"English or to {name} script unless the patient does.\n")
     return (f"\n# Current call language\n{name}. Reply only in {name}. Switch only if the caller "
             f"speaks a full sentence in another language.\n")
 

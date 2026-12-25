@@ -64,6 +64,24 @@ async def _reminder_loop(container, every_s: int = 600) -> None:
                 current_clinic.reset(token)
 
 
+async def _message_retry_loop(container, every_s: int = 60) -> None:
+    """Every minute: try again the WhatsApp/SMS/email messages that failed on every channel."""
+    from .messaging import retry_due_messages
+    log = logging.getLogger("vaanidesk")
+    while True:
+        await asyncio.sleep(every_s)
+        if not container.notifier.enabled:
+            continue
+        for clinic_id in list(container.tenants):
+            token = current_clinic.set(clinic_id)
+            try:
+                await asyncio.shield(retry_due_messages(container.db, container.notifier))
+            except Exception:
+                log.exception("Message retries failed for %s", clinic_id)
+            finally:
+                current_clinic.reset(token)
+
+
 async def _retention_loop(container) -> None:
     """Daily cleanup (the first run happens at startup, before serving)."""
     while True:
@@ -116,6 +134,7 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
         await _purge_transcripts(container)
         retention = asyncio.create_task(_retention_loop(container))
         reminders = asyncio.create_task(_reminder_loop(container))
+        retries = asyncio.create_task(_message_retry_loop(container))
         if state is None and (missing := settings.missing_keys()):
             logging.getLogger("vaanidesk").warning("Live calls disabled until these are set in .env: %s",
                                                    ", ".join(missing))
@@ -124,7 +143,8 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
         yield
         retention.cancel()
         reminders.cancel()
-        await asyncio.gather(retention, reminders, return_exceptions=True)
+        retries.cancel()
+        await asyncio.gather(retention, reminders, retries, return_exceptions=True)
         for session in list(container.active_sessions.values()):
             await session.close()
         await drain()  # let SMS / summaries finish before the database closes

@@ -18,9 +18,14 @@ from sqlalchemy import delete, func, select, text
 from ..db import Database, KnowledgeChunk, current_clinic
 from .documents import Chunk, chunk_document, content_hash, folder_documents
 from .embeddings import Embedder
-from .ranking import BM25, cosine, rrf
+from .ranking import BM25, cosine, rrf, tokenize
 
 log = logging.getLogger(__name__)
+# Everyday words that say nothing about what is being asked: never reported as "not in the documents".
+_EVERYDAY = set("""need want know tell like get give take come go see make much many also just would could should
+may might must yes okay ok hello hi thank thanks sir madam please tomorrow today now sure help any some right
+something anything someone anyone way thing done kind really very more most other""".split())
+
 CANDIDATES = 20  # how many results each retriever contributes to the fusion
 
 
@@ -161,6 +166,20 @@ class KnowledgeStore:
         fused = rrf([keyword_rank, vector_rank])
         best = sorted(fused, key=fused.get, reverse=True)[:k]
         return [Hit(self._chunks[i], fused[i], float(keyword[i]), similarity.get(i)) for i in best]
+
+    def words_not_in_documents(self, query: str) -> list[str]:
+        """Question words that appear in none of the clinic's documents ("ivf", "chemotherapy").
+
+        A score cutoff can't tell "the documents don't cover this" from "the patient used their own words"
+        (we measured: the two overlap). A word that is nowhere in the documents is a hard fact the model
+        can act on: if the question is about it, the documents don't answer it."""
+        if not self._chunks:
+            return []
+        seen: list[str] = []
+        for w in tokenize(query):
+            if w not in self._bm25.idf and w not in _EVERYDAY and w not in seen and w.isascii() and len(w) > 2 and not w.isdigit():
+                seen.append(w)
+        return seen
 
     async def _vector_scores(self, q: np.ndarray) -> dict[int, float]:
         if self.db.pgvector and self.embedder:

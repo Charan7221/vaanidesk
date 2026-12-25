@@ -20,7 +20,7 @@
       cancelAsk: "Cancel this appointment?", mute: "Mute", unmute: "Unmute", onCall: "On call",
       nextDays: "Next free days", from: "from", daySay: (d, doc) => `${d}${doc ? " with " + doc : ""}, please`,
       yes: "Yes", no: "No, change it", noSay: "No, I want to change something", morning: "Morning", evening: "Evening",
-      ynRe: /\b(shall i|should i|may i book|is (that|this) (right|correct|okay|ok)|correct|right|confirm|do you want me|would you like me)\b/i },
+      ynRe: /\b(shall i|should i|may i book|is (that|this) (right|correct|okay|ok)|correct|right|confirm|do you want me|would you like me|kar (du|doon|dun|dein|de)|theek hai|sahi hai|book karun|cheyana|cheyyana|cheyamantara|sarena|correct ena|kada)\b/i },
     "hi-IN": { services: "सेवाएँ और फ़ीस", doctors: "डॉक्टर", timings: "समय", mine: "मेरी अपॉइंटमेंट",
       book: "बुक करें", bookSvc: (n) => `मुझे ${n} बुक करना है`, bookDoc: (d) => `${d} के साथ अपॉइंटमेंट चाहिए`,
       mineAsk: "मुझे अपनी अपॉइंटमेंट देखनी है", hours: "क्लिनिक का समय", code: "बुकिंग कोड",

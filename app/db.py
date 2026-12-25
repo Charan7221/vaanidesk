@@ -223,6 +223,24 @@ class MessageLog(ClinicScoped, Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
 
+class MessageRetry(ClinicScoped, Base):
+    """A patient/staff message that failed on every channel, waiting to be tried again (survives restarts)."""
+
+    __tablename__ = "message_retries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    phone_channels: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON list, or NULL = default order
+    use_email: Mapped[bool] = mapped_column(Boolean, default=True)
+    message: Mapped[str] = mapped_column(Text)  # JSON of messaging.Message
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending | sent | gave_up
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class KnowledgeChunk(ClinicScoped, Base):
     """A searchable piece of a clinic document (RAG). Embeddings are searched with pgvector on Postgres."""
 
@@ -579,6 +597,25 @@ class Database:
             s.add(MessageLog(kind=kind, channel=channel, to=to, status=status, preview=preview[:500],
                              error=(error or None) and error[:500]))
             await s.commit()
+
+    async def add_message_retry(self, **fields) -> None:
+        async with self.session() as s:
+            s.add(MessageRetry(**fields))
+            await s.commit()
+
+    async def due_message_retries(self, now: datetime, limit: int = 20) -> list[MessageRetry]:
+        async with self.session() as s:
+            return list((await s.execute(select(MessageRetry).where(
+                MessageRetry.status == "pending", MessageRetry.next_at <= now)
+                .order_by(MessageRetry.next_at).limit(limit))).scalars())
+
+    async def update_message_retry(self, retry_id: int, **fields) -> None:
+        async with self.session() as s:
+            row = await s.get(MessageRetry, retry_id)
+            if row is not None:
+                for k, v in fields.items():
+                    setattr(row, k, v)
+                await s.commit()
 
     async def messages(self, limit: int = 50) -> list[MessageLog]:
         async with self.session() as s:

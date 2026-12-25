@@ -108,3 +108,58 @@ def test_dashboard_message_api(settings):
         assert d["channels"] == {"whatsapp": True, "sms": False, "email": False}
         assert d["messages"][0]["kind"] == "manual" and d["messages"][0]["status"] == "sent"
         assert c.get("/api/messages").status_code == 401
+
+
+# ------------------------------------------------------------------ retries
+class Flaky:
+    """Fails the first `fails` sends, then works."""
+
+    def __init__(self, fails: int):
+        self.fails, self.calls = fails, 0
+
+    def enabled(self):
+        return True
+
+    async def send(self, to, msg):
+        self.calls += 1
+        if self.calls <= self.fails:
+            return False, "network error"
+        return True, None
+
+
+async def test_failed_confirmation_is_retried_until_it_goes_through(settings, db):
+    from datetime import UTC, datetime, timedelta
+
+    from app.messaging import retry_due_messages
+    wa = Flaky(fails=2)
+    n = notifier(settings, db, whatsapp=wa, sms=FakeChannel(ok=False, on=False), email=FakeChannel(on=False))
+    out = await n.send(kind="booking", msg=Message(text="Booked: Dr. Rao, Mon 5:20 PM", lines=[("Doctor", "Dr. Rao")]),
+                       phone="+919000012345", phone_channels=["whatsapp"])
+    assert out["retry_queued"] and wa.calls == 1
+    now = datetime.now(UTC)
+    assert (await retry_due_messages(db, n, now))["sent"] == 0  # not due yet (first retry after 2 minutes)
+    assert (await retry_due_messages(db, n, now + timedelta(minutes=3)))["failed"] == 1  # 2nd try fails
+    assert (await retry_due_messages(db, n, now + timedelta(minutes=20)))["sent"] == 1   # 3rd try works
+    assert wa.calls == 3
+    assert (await retry_due_messages(db, n, now + timedelta(hours=2))) == {"sent": 0, "failed": 0, "gave_up": 0}
+
+
+async def test_message_that_never_goes_through_ends_on_the_staff_list(settings, db):
+    from datetime import UTC, datetime, timedelta
+
+    from app.messaging import RETRY_DELAYS, retry_due_messages
+    n = notifier(settings, db, whatsapp=FakeChannel(ok=False), sms=FakeChannel(ok=False), email=FakeChannel(on=False))
+    await n.send(kind="token", msg=Message(text="OPD token 4"), phone="+919000012345")
+    t = datetime.now(UTC)
+    for _ in RETRY_DELAYS:
+        t += timedelta(hours=1)
+        await retry_due_messages(db, n, t)
+    follow = [f for f in await db.follow_ups() if f.kind == "message_failed"]
+    assert len(follow) == 1 and follow[0].phone == "+919000012345" and "call them" in follow[0].reason
+
+
+async def test_codes_and_reminders_are_not_queued(settings, db):
+    n = notifier(settings, db, whatsapp=FakeChannel(ok=False), sms=FakeChannel(ok=False), email=FakeChannel(on=False))
+    for kind in ("otp", "reminder"):
+        out = await n.send(kind=kind, msg=Message(text="x"), phone="+919000012345")
+        assert not out.get("retry_queued")
