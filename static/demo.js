@@ -170,8 +170,11 @@
       `<button class="day" type="button" data-say="${esc(L.daySay(d.day, doctor))}"><b>${esc(d.day)}</b>` +
       `<span>${esc(L.from)} ${esc(niceTime(d.first_times[0]))}</span></button>`).join("")}</div>`);
   }
-  function slotsHtml(times, doctor) {
-    return `<div class="slots">${times.map(t => `<button class="slot" type="button" data-say="${esc(`${niceTime(t)}${doctor ? " with " + doctor : ""}, please`)}">${esc(niceTime(t))}</button>`).join("")}</div>`;
+  // Tapping a time says the day too ("Friday 28 Dec, 5:40 PM with Dr. Rao"), so the receptionist can't pick the wrong date.
+  const dayLabel = (r) => { if (!r.date) return r.weekday || ""; const d = new Date(r.date + "T00:00:00");
+    return `${r.weekday} ${d.getDate()} ${d.toLocaleString("en-IN", { month: "short" })}`; };
+  function slotsHtml(times, doctor, day) {
+    return `<div class="slots">${times.map(t => `<button class="slot" type="button" data-say="${esc(`${day ? day + ", " : ""}${niceTime(t)}${doctor ? " with " + doctor : ""}, please`)}">${esc(niceTime(t))}</button>`).join("")}</div>`;
   }
   function niceTime(t) { const [h, m] = t.split(":").map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; }
   msgs.addEventListener("click", (e) => { const b = e.target.closest("[data-say]"); if (b) sendText(b.dataset.say); });
@@ -291,9 +294,9 @@
         if (r.doctors) {
           const free = r.doctors.filter(d => d.available && d.available.length);
           if (free.length) card("", "🗓️", `Free times · ${r.weekday} ${r.date.slice(8)}/${r.date.slice(5, 7)}`,
-            free.map(d => `<div><b>${esc(d.provider)}</b> <span class="muted small">${esc(d.specialty || "")}</span>${slotsHtml(d.available.slice(0, 6), d.provider)}</div>`).join(""));
+            free.map(d => `<div><b>${esc(d.provider)}</b> <span class="muted small">${esc(d.specialty || "")}</span>${slotsHtml(d.available.slice(0, 6), d.provider, dayLabel(r))}</div>`).join(""));
         } else if (r.available && r.available.length) {
-          card("", "🗓️", `${esc(r.provider || "Free times")} · ${esc(r.weekday)}`, slotsHtml(r.available.slice(0, 8), r.provider));
+          card("", "🗓️", `${esc(r.provider || "Free times")} · ${esc(r.weekday)}`, slotsHtml(r.available.slice(0, 8), r.provider, dayLabel(r)));
         }
         if ((r.next_free_days || []).length) nextDaysCard(r.next_free_days, r.provider);
         break;

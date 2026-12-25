@@ -41,3 +41,29 @@ async def test_past_date(executor, ctx, frozen):
     r = await executor.run(ctx, "check_availability", {"date": (frozen - timedelta(days=3)).isoformat(),
                                                         "provider_id": "dr-rao"})
     assert "already passed" in r["reason"]
+
+
+async def test_requested_time_gets_a_plain_yes(executor, ctx, frozen):
+    """Seen live: 5:40 PM was in the list, yet the model said it was taken and offered a made-up 5:30."""
+    r = await executor.run(ctx, "check_availability", {"date": frozen.isoformat(), "provider_id": "dr-rao", "time": "17:40"})
+    assert r["requested_time_free"] is True and r["requested_time"] == "5:40 PM"
+    assert "Don't say it is unavailable" in r["instruction"]
+
+
+async def test_taken_time_offers_only_real_nearest_slots(executor, ctx, frozen, business):
+    from datetime import datetime, time
+    await executor.run(ctx, "book_appointment", {"patient_name": "Ravi", "date": frozen.isoformat(), "time": "17:40",
+                                                 "provider_id": "dr-rao", "phone": "9000011111"})
+    r = await executor.run(ctx, "check_availability", {"date": frozen.isoformat(), "provider_id": "dr-rao", "time": "17:40"})
+    assert r["requested_time_free"] is False
+    free = {f"{s.hour % 12 or 12}:{s.minute:02d} {'AM' if s.hour < 12 else 'PM'}"
+            for s in await executor.cal.available_slots(frozen, "dr-rao")}
+    assert r["nearest_free"] and set(r["nearest_free"]) <= free and "5:30 PM" not in r["nearest_free"]
+    assert datetime.combine(frozen, time(17, 40), business.tz) not in await executor.cal.available_slots(frozen, "dr-rao")
+
+
+def test_question_with_trailing_ellipsis():
+    from app.pipeline.prompts import is_question, strip_control_notes
+    assert is_question("Which doctor would you prefer? …")
+    assert strip_control_notes("Which doctor would you prefer? …") == "Which doctor would you prefer?"
+    assert strip_control_notes("…") == ""

@@ -108,6 +108,8 @@ TOOL_SCHEMAS: list[dict] = [
                     "provider_id": {"type": "string", "description": "Doctor/staff id. Omit it if the caller has not "
                                                                     "chosen a doctor: you then get every doctor's free slots"},
                     "part_of_day": {"type": "string", "enum": ["any", "morning", "afternoon", "evening"]},
+                    "time": {"type": "string", "description": "HH:MM (24h) when the caller asked for a specific time: "
+                                                             "the result then says whether exactly that time is free"},
                 },
                 "required": [],
             },
@@ -316,6 +318,11 @@ def _fmt_time(dt: datetime) -> str:
     return dt.strftime("%H:%M")
 
 
+def _spoken(dt: datetime) -> str:
+    """5:40 PM"""
+    return f"{dt.hour % 12 or 12}:{dt.minute:02d} {'AM' if dt.hour < 12 else 'PM'}"
+
+
 class ToolExecutor:
     def __init__(self, business: Business, calendar: LocalCalendar, twilio: TwilioClient,
                  knowledge: KnowledgeStore | None = None, opd: OpdDesk | None = None,
@@ -398,6 +405,26 @@ class ToolExecutor:
                 found.append({"date": d.isoformat(), "day": day_label(d), "first_times": [_fmt_time(x) for x in slots[:4]]})
         return found
 
+    async def _requested_time(self, day: date, provider_id: str | None, hhmm: str) -> dict:
+        """Is exactly this time free? A plain yes/no, so the model doesn't have to read it off a list (it misread
+        one once and told a patient a free 5:40 PM was taken)."""
+        try:
+            hh, mm = (int(x) for x in hhmm.strip()[:5].split(":"))
+            want = datetime.combine(day, time(hh, mm), self.biz.tz)
+        except (ValueError, TypeError):
+            return {}
+        slots = await self._free_slots(day, provider_id, "any")
+        label = _spoken(want)
+        if want in slots:
+            return {"requested_time": label, "requested_time_free": True,
+                    "instruction": f"{label} is FREE. Don't say it is unavailable: go ahead with booking it "
+                                   "(get any missing name/number and read the details back)."}
+        nearest = sorted(slots, key=lambda s: abs((s - want).total_seconds()))[:2]
+        return {"requested_time": label, "requested_time_free": False,
+                "nearest_free": [_spoken(x) for x in sorted(nearest)],
+                "instruction": f"{label} is taken. Offer only these nearest free times: "
+                               + (", ".join(_spoken(x) for x in sorted(nearest)) or "none that day") + "."}
+
     async def check_availability(self, ctx: ToolContext, args: dict) -> dict:
         day = self._parse_date(args.get("date") or self.biz.now().date().isoformat())
         part = args.get("part_of_day") or "any"
@@ -433,6 +460,8 @@ class ToolExecutor:
                     "instruction": "Tell the caller why in one short sentence, then offer the next_free_days."}
         result = {**base, "provider_id": provider_id, "provider": provider.name if provider else None,
                   "available": [_fmt_time(s) for s in slots[:8]], "total_free": len(slots)}
+        if args.get("time"):
+            result.update(await self._requested_time(day, provider_id, args["time"]))
         if not args.get("date"):
             result["next_free_days"] = await self._next_free_days(provider_id, part, day)
         return result

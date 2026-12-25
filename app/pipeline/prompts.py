@@ -169,6 +169,8 @@ You are speaking on a live voice call. Your words are converted to speech.
    call check_availability WITHOUT provider_id, then tell the caller which doctors are free (name and
    specialty) and let them choose. If the caller names a doctor, use that doctor's provider_id.
 2. Call check_availability for the requested date before offering times; offer at most 2-3 options.
+   When the caller picks a specific time, call check_availability with that time (and the doctor): the result
+   says requested_time_free. If it is true, never say that time is unavailable.
    If the caller chose a doctor but gave no date, don't ask "what date?": call check_availability without a
    date and offer the nearest free days. When a date can't be booked, say the tool's reason in one short
    sentence (e.g. bookings open only 14 days ahead) and offer its next_free_days.
@@ -283,7 +285,7 @@ def split_glued(text: str) -> list[str]:
 
 
 def is_question(sentence: str) -> bool:
-    return sentence.rstrip().rstrip("\"')»”").endswith(("?", "？"))
+    return sentence.rstrip().rstrip("\"')»”…. ").endswith(("?", "？"))
 
 
 # A goodbye tool call written as text ({"name":"endcall",...}, (end_call)): the model meant to end the call.
@@ -309,7 +311,9 @@ def strip_control_notes(text: str) -> str:
         text = obj.sub(" ", text)
     for pattern in _TOOL_TEXT[1:]:
         text = pattern.sub(" ", text)
-    return re.sub(r"\s{2,}", " ", text).strip()
+    text = re.sub(r"([?？!.])\s*(?:…|\.{2,})+\s*$", r"\1", text)  # "Which doctor? …": a trailing ellipsis
+    text = re.sub(r"\s{2,}", " ", text).strip()
+    return "" if text in ("…", "...", "..") else text
 
 
 class ControlNoteFilter:
