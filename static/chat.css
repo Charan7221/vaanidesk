@@ -229,3 +229,9 @@ body.chat-page { height: 100dvh; display: flex; flex-direction: column; overflow
 .quick-replies .slot:hover { border-color: var(--accent); background: var(--accent-soft); }
 .qr-sub { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
 @media (max-width: 860px) { .quick-replies { margin-left: 0; } }
+/* next free days: tap a day */
+.days { display: flex; flex-wrap: wrap; gap: 8px; }
+.day { display: grid; gap: 1px; text-align: left; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line-strong);
+  background: var(--panel); color: var(--text); font-size: 14px; cursor: pointer; }
+.day span { font-size: 12px; color: var(--muted); }
+.day:hover { border-color: var(--accent); background: var(--accent-soft); }

@@ -18,6 +18,7 @@
       addCal: "Add to calendar", change: "Change time", cancel: "Cancel", copy: "Copy", copied: "Copied",
       changeSay: "I want to change the time of this appointment", cancelSay: "Please cancel this appointment",
       cancelAsk: "Cancel this appointment?", mute: "Mute", unmute: "Unmute", onCall: "On call",
+      nextDays: "Next free days", from: "from", daySay: (d, doc) => `${d}${doc ? " with " + doc : ""}, please`,
       yes: "Yes", no: "No, change it", noSay: "No, I want to change something", morning: "Morning", evening: "Evening",
       ynRe: /\b(shall i|should i|may i book|is (that|this) (right|correct|okay|ok)|correct|right|confirm|do you want me|would you like me)\b/i },
     "hi-IN": { services: "सेवाएँ और फ़ीस", doctors: "डॉक्टर", timings: "समय", mine: "मेरी अपॉइंटमेंट",
@@ -26,6 +27,7 @@
       addCal: "कैलेंडर में जोड़ें", change: "समय बदलें", cancel: "रद्द करें", copy: "कॉपी", copied: "कॉपी हो गया",
       changeSay: "मुझे इस अपॉइंटमेंट का समय बदलना है", cancelSay: "यह अपॉइंटमेंट रद्द कर दीजिए",
       cancelAsk: "यह अपॉइंटमेंट रद्द करें?", mute: "म्यूट", unmute: "अनम्यूट", onCall: "कॉल पर",
+      nextDays: "अगले खाली दिन", from: "से", daySay: (d, doc) => `${doc ? doc + " के साथ " : ""}${d} चाहिए`,
       yes: "हाँ", no: "नहीं, बदलना है", noSay: "नहीं, मुझे कुछ बदलना है", morning: "सुबह", evening: "शाम",
       ynRe: /(सही है|ठीक है|कर दूँ|कर दूं|बुक करूँ|बुक करूं|क्या मैं)/ },
     "te-IN": { services: "సేవలు & ఫీజులు", doctors: "డాక్టర్లు", timings: "సమయాలు", mine: "నా అపాయింట్‌మెంట్",
@@ -34,6 +36,7 @@
       addCal: "క్యాలెండర్‌లో చేర్చండి", change: "సమయం మార్చండి", cancel: "రద్దు చేయండి", copy: "కాపీ", copied: "కాపీ అయింది",
       changeSay: "ఈ అపాయింట్‌మెంట్ సమయం మార్చాలి", cancelSay: "ఈ అపాయింట్‌మెంట్ రద్దు చేయండి",
       cancelAsk: "ఈ అపాయింట్‌మెంట్ రద్దు చేయాలా?", mute: "మ్యూట్", unmute: "అన్‌మ్యూట్", onCall: "కాల్‌లో",
+      nextDays: "తదుపరి ఖాళీ రోజులు", from: "నుండి", daySay: (d, doc) => `${doc ? doc + " గారితో " : ""}${d} కావాలి`,
       yes: "అవును", no: "కాదు, మార్చాలి", noSay: "కాదు, నేను ఏదో మార్చాలి", morning: "ఉదయం", evening: "సాయంత్రం",
       ynRe: /(సరేనా|సరైనదేనా|కదా|చేయమంటారా|చేయనా|బుక్ చేయాలా)/ },
   };
@@ -160,6 +163,13 @@
   // ------------------------------------------------------------ cards for the receptionist's actions
   const card = (kind, icon, title, inner) => extra(`<div class="card-head"><span class="ic">${icon}</span>${title}</div><div class="card-body">${inner}</div>`, `card ${kind}`);
   const kv = (pairs) => `<dl class="kv2">${pairs.filter(p => p[1] != null && p[1] !== "").map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
+  // The nearest days that still have free slots: tap a day to ask for it (the receptionist then offers times).
+  function nextDaysCard(days, doctor) {
+    const L = t();
+    card("", "🗓️", esc(L.nextDays + (doctor ? " · " + doctor : "")), `<div class="days">${days.map(d =>
+      `<button class="day" type="button" data-say="${esc(L.daySay(d.day, doctor))}"><b>${esc(d.day)}</b>` +
+      `<span>${esc(L.from)} ${esc(niceTime(d.first_times[0]))}</span></button>`).join("")}</div>`);
+  }
   function slotsHtml(times, doctor) {
     return `<div class="slots">${times.map(t => `<button class="slot" type="button" data-say="${esc(`${niceTime(t)}${doctor ? " with " + doctor : ""}, please`)}">${esc(niceTime(t))}</button>`).join("")}</div>`;
   }
@@ -254,6 +264,7 @@
         } else if (r.available && r.available.length) {
           card("", "🗓️", `${esc(r.provider || "Free times")} · ${esc(r.weekday)}`, slotsHtml(r.available.slice(0, 8), r.provider));
         }
+        if ((r.next_free_days || []).length) nextDaysCard(r.next_free_days, r.provider);
         break;
       }
       case "book_appointment":
@@ -339,7 +350,12 @@
         if (text && !botBubble) botBubble = row("assistant", "", "partial");
         if (botBubble) setBubble(botBubble, text, ev.final);
         if (ev.final && text) quickReplies(text);
-        if (ev.final && greetedResolve) { greetedResolve(); greetedResolve = null; }
+        if (ev.final && greetedResolve) {
+          // The greeting opens the chat even if the patient tapped a quick option before it arrived.
+          const r = botBubble && botBubble.closest(".row");
+          if (r && r !== msgs.firstElementChild) { msgs.insertBefore(r, msgs.firstElementChild); r.classList.remove("cont"); }
+          greetedResolve(); greetedResolve = null;
+        }
         if (ev.final) { botBubble = null; consumed = 0; }
         if (ev.final) { if (!active.length) setState(inCall && mode === "voice" ? "listening" : "idle", inCall && mode === "voice" ? "Listening…" : "Ready"); }
         break;

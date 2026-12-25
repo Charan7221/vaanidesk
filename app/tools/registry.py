@@ -8,7 +8,7 @@ import secrets
 import time as _time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from ..background import spawn
@@ -26,6 +26,11 @@ from .routing import recommend
 from .twilio_client import TwilioClient
 
 log = logging.getLogger(__name__)
+
+
+def day_label(d: date) -> str:
+    """Mon 28 Dec (no year: always within the booking window)."""
+    return f"{d.strftime('%a')} {d.day} {d.strftime('%b')}"
 
 
 @dataclass
@@ -93,16 +98,18 @@ TOOL_SCHEMAS: list[dict] = [
         "type": "function",
         "function": {
             "name": "check_availability",
-            "description": "List free appointment slots on a given date. Always call this before offering times.",
+            "description": "List free appointment slots on a given date. Always call this before offering times. "
+                           "If the caller has chosen a doctor but no date, call it without a date: you get today "
+                           "plus the next days that have free slots, to offer them.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "date": {"type": "string", "description": "Date in YYYY-MM-DD"},
+                    "date": {"type": "string", "description": "Date in YYYY-MM-DD (omit for 'the next free days')"},
                     "provider_id": {"type": "string", "description": "Doctor/staff id. Omit it if the caller has not "
                                                                     "chosen a doctor: you then get every doctor's free slots"},
                     "part_of_day": {"type": "string", "enum": ["any", "morning", "afternoon", "evening"]},
                 },
-                "required": ["date"],
+                "required": [],
             },
         },
     },
@@ -362,11 +369,41 @@ class ToolExecutor:
             slots = [s for s in slots if lo <= s.time() < hi]
         return slots
 
+    def _why_closed(self, day: date) -> str | None:
+        """Why nothing can be booked on this day (beyond 'all slots taken'), in words for the caller."""
+        today = self.biz.now().date()
+        last = today + timedelta(days=self.biz.booking_horizon_days)
+        if day < today:
+            return "That date has already passed."
+        if day > last:
+            return (f"Bookings open only {self.biz.booking_horizon_days} days ahead, so the latest date "
+                    f"that can be booked now is {day_label(last)}. Ask them to call again nearer the time.")
+        if not self.biz.candidate_slots(day):
+            return f"The clinic is closed on {day.strftime('%A')}s."
+        return None
+
+    async def _next_free_days(self, provider_id: str | None, part: str, after: date, n: int = 3) -> list[dict]:
+        """The nearest days (from today) that still have free slots, so the caller gets real options."""
+        today = self.biz.now().date()
+        start = max(today, min(after, today + timedelta(days=self.biz.booking_horizon_days)) - timedelta(days=3))
+        found: list[dict] = []
+        for i in range(self.biz.booking_horizon_days + 1):
+            d = start + timedelta(days=i)
+            if d > today + timedelta(days=self.biz.booking_horizon_days) or len(found) >= n:
+                break
+            if d == after:
+                continue
+            slots = await self._free_slots(d, provider_id, part)
+            if slots:
+                found.append({"date": d.isoformat(), "day": day_label(d), "first_times": [_fmt_time(x) for x in slots[:4]]})
+        return found
+
     async def check_availability(self, ctx: ToolContext, args: dict) -> dict:
-        day = self._parse_date(args["date"])
+        day = self._parse_date(args.get("date") or self.biz.now().date().isoformat())
         part = args.get("part_of_day") or "any"
         provider_id = self._provider_id(args.get("provider_id"))
         base = {"date": day.isoformat(), "weekday": day.strftime("%A")}
+        closed = self._why_closed(day)
 
         # Caller hasn't chosen a doctor and the clinic has several: show every doctor so the
         # assistant can tell the caller who is available instead of silently picking one.
@@ -377,8 +414,9 @@ class ToolExecutor:
                 doctors.append({"provider_id": p.id, "provider": p.name, "specialty": p.specialty,
                                 "available": [_fmt_time(s) for s in slots[:6]], "total_free": len(slots)})
             if not any(d["available"] for d in doctors):
-                return {**base, "doctors": doctors,
-                        "note": "No free slots that day. Opening hours: " + self.biz.hours_summary()}
+                return {**base, "doctors": doctors, "reason": closed or "Every slot that day is taken.",
+                        "next_free_days": await self._next_free_days(None, part, day),
+                        "instruction": "Tell the caller why in one short sentence, then offer the next_free_days."}
             return {**base, "doctors": doctors,
                     "instruction": "The caller has not chosen a doctor. Briefly name the doctors who are free "
                                    "(with specialty) and ask which one they prefer, unless their need clearly "
@@ -390,9 +428,14 @@ class ToolExecutor:
         provider = self.biz.provider(provider_id) if provider_id else None
         if not slots:
             return {**base, "provider_id": provider_id, "provider": provider.name if provider else None,
-                    "available": [], "note": "No free slots. Opening hours: " + self.biz.hours_summary()}
-        return {**base, "provider_id": provider_id, "provider": provider.name if provider else None,
-                "available": [_fmt_time(s) for s in slots[:8]], "total_free": len(slots)}
+                    "available": [], "reason": closed or "Every slot that day is taken.",
+                    "next_free_days": await self._next_free_days(provider_id, part, day),
+                    "instruction": "Tell the caller why in one short sentence, then offer the next_free_days."}
+        result = {**base, "provider_id": provider_id, "provider": provider.name if provider else None,
+                  "available": [_fmt_time(s) for s in slots[:8]], "total_free": len(slots)}
+        if not args.get("date"):
+            result["next_free_days"] = await self._next_free_days(provider_id, part, day)
+        return result
 
     async def book_appointment(self, ctx: ToolContext, args: dict) -> dict:
         day = self._parse_date(args["date"])

@@ -55,7 +55,7 @@ async def test_book_then_find_then_cancel(executor, ctx, monday):
 async def test_closed_day_and_bad_input(executor, ctx, monday):
     sunday = monday.fromordinal(monday.toordinal() + 6)
     res = await executor.run(ctx, "check_availability", {"date": sunday.isoformat()})
-    assert all(d["available"] == [] for d in res["doctors"]) and "closed" in res["note"]
+    assert all(d["available"] == [] for d in res["doctors"]) and "closed" in res["reason"] and res["next_free_days"]
     bad = await executor.run(ctx, "check_availability", {"date": "tomorrow"})
     assert "error" in bad
     assert "error" in await executor.run(ctx, "nope", {})

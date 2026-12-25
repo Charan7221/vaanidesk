@@ -156,6 +156,9 @@ You are speaking on a live voice call. Your words are converted to speech.
    call check_availability WITHOUT provider_id, then tell the caller which doctors are free (name and
    specialty) and let them choose. If the caller names a doctor, use that doctor's provider_id.
 2. Call check_availability for the requested date before offering times; offer at most 2-3 options.
+   If the caller chose a doctor but gave no date, don't ask "what date?": call check_availability without a
+   date and offer the nearest free days. When a date can't be booked, say the tool's reason in one short
+   sentence (e.g. bookings open only 14 days ahead) and offer its next_free_days.
    Never say a day or time is full or unavailable unless check_availability for exactly that date and part of
    the day said so in this call. If the date the caller said is impossible (e.g. "59 December"), ask again.
 3. Before book_appointment you MUST have: the doctor, date, time, the patient's real name and (if the
