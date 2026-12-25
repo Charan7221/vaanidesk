@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
+import re
 import secrets
 import time as _time
 from collections.abc import Awaitable, Callable
@@ -39,6 +40,7 @@ class ToolContext:
 
     call_id: str
     channel: str  # "phone" | "browser"
+    last_user_text: str = ""  # what the caller just said/typed (tools use it as a safety net, e.g. a picked time)
     caller_phone: str | None = None
     caller_email: str | None = None  # given on the web chat (optional)
     external_call_id: str | None = None  # Twilio CallSid
@@ -318,6 +320,21 @@ def _fmt_time(dt: datetime) -> str:
     return dt.strftime("%H:%M")
 
 
+_TIME_IN_TEXT = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)", re.IGNORECASE)
+
+
+def _time_in(text: str) -> str | None:
+    """'5:40 PM' / '11 am' in what the caller typed -> '17:40' / '11:00'. Only times with AM/PM (unambiguous)."""
+    m = _TIME_IN_TEXT.search(text or "")
+    if not m:
+        return None
+    h, mm = int(m.group(1)), int(m.group(2) or 0)
+    if not (1 <= h <= 12 and 0 <= mm < 60):
+        return None
+    pm = m.group(3).lower().startswith("p")
+    return f"{(h % 12) + (12 if pm else 0):02d}:{mm:02d}"
+
+
 def _spoken(dt: datetime) -> str:
     """5:40 PM"""
     return f"{dt.hour % 12 or 12}:{dt.minute:02d} {'AM' if dt.hour < 12 else 'PM'}"
@@ -422,6 +439,7 @@ class ToolExecutor:
         nearest = sorted(slots, key=lambda s: abs((s - want).total_seconds()))[:2]
         return {"requested_time": label, "requested_time_free": False,
                 "nearest_free": [_spoken(x) for x in sorted(nearest)],
+                "nearest_free_times": [_fmt_time(x) for x in sorted(nearest)],
                 "instruction": f"{label} is taken. Offer only these nearest free times: "
                                + (", ".join(_spoken(x) for x in sorted(nearest)) or "none that day") + "."}
 
@@ -460,8 +478,11 @@ class ToolExecutor:
                     "instruction": "Tell the caller why in one short sentence, then offer the next_free_days."}
         result = {**base, "provider_id": provider_id, "provider": provider.name if provider else None,
                   "available": [_fmt_time(s) for s in slots[:8]], "total_free": len(slots)}
-        if args.get("time"):
-            result.update(await self._requested_time(day, provider_id, args["time"]))
+        # The caller picked a time ("Monday 28 Dec, 5:40 PM with Dr. Lakshmi Devi") but the model didn't pass it:
+        # answer for that time anyway, so the caller isn't shown a fresh list as if they had to choose again.
+        asked = args.get("time") or _time_in(ctx.last_user_text)
+        if asked:
+            result.update(await self._requested_time(day, provider_id, asked))
         if not args.get("date"):
             result["next_free_days"] = await self._next_free_days(provider_id, part, day)
         return result

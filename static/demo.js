@@ -18,7 +18,7 @@
       addCal: "Add to calendar", change: "Change time", cancel: "Cancel", copy: "Copy", copied: "Copied",
       changeSay: "I want to change the time of this appointment", cancelSay: "Please cancel this appointment",
       cancelAsk: "Cancel this appointment?", mute: "Mute", unmute: "Unmute", onCall: "On call",
-      status: "Check status", confirmedNow: "Confirmed by the clinic", notConfirmed: "The clinic couldn't confirm this booking", confirmedNote: "Good news: the clinic has confirmed your booking.", notConfirmedNote: "The clinic couldn't confirm this booking. Please call them to pick another time.", nextDays: "Next free days", from: "from", daySay: (d, doc) => `${d}${doc ? " with " + doc : ""}, please`,
+      isFree: "is free", isTaken: "is taken · nearest free times", status: "Check status", confirmedNow: "Confirmed by the clinic", notConfirmed: "The clinic couldn't confirm this booking", confirmedNote: "Good news: the clinic has confirmed your booking.", notConfirmedNote: "The clinic couldn't confirm this booking. Please call them to pick another time.", nextDays: "Next free days", from: "from", daySay: (d, doc) => `${d}${doc ? " with " + doc : ""}, please`,
       yes: "Yes", no: "No, change it", noSay: "No, I want to change something", morning: "Morning", evening: "Evening",
       ynRe: /\b(shall i|should i|may i book|is (that|this) (right|correct|okay|ok)|correct|right|confirm|do you want me|would you like me|kar (du|doon|dun|dein|de)|theek hai|sahi hai|book karun|cheyana|cheyyana|cheyamantara|sarena|correct ena|kada)\b/i },
     "hi-IN": { services: "सेवाएँ और फ़ीस", doctors: "डॉक्टर", timings: "समय", mine: "मेरी अपॉइंटमेंट",
@@ -27,7 +27,7 @@
       addCal: "कैलेंडर में जोड़ें", change: "समय बदलें", cancel: "रद्द करें", copy: "कॉपी", copied: "कॉपी हो गया",
       changeSay: "मुझे इस अपॉइंटमेंट का समय बदलना है", cancelSay: "यह अपॉइंटमेंट रद्द कर दीजिए",
       cancelAsk: "यह अपॉइंटमेंट रद्द करें?", mute: "म्यूट", unmute: "अनम्यूट", onCall: "कॉल पर",
-      status: "स्थिति देखें", confirmedNow: "क्लिनिक ने कन्फ़र्म कर दिया", notConfirmed: "क्लिनिक यह बुकिंग कन्फ़र्म नहीं कर सका", confirmedNote: "अच्छी ख़बर: क्लिनिक ने आपकी बुकिंग कन्फ़र्म कर दी है।", notConfirmedNote: "क्लिनिक यह बुकिंग कन्फ़र्म नहीं कर सका। कृपया दूसरा समय लेने के लिए कॉल करें।", nextDays: "अगले खाली दिन", from: "से", daySay: (d, doc) => `${doc ? doc + " के साथ " : ""}${d} चाहिए`,
+      isFree: "खाली है", isTaken: "बुक हो चुका है · सबसे नज़दीकी खाली समय", status: "स्थिति देखें", confirmedNow: "क्लिनिक ने कन्फ़र्म कर दिया", notConfirmed: "क्लिनिक यह बुकिंग कन्फ़र्म नहीं कर सका", confirmedNote: "अच्छी ख़बर: क्लिनिक ने आपकी बुकिंग कन्फ़र्म कर दी है।", notConfirmedNote: "क्लिनिक यह बुकिंग कन्फ़र्म नहीं कर सका। कृपया दूसरा समय लेने के लिए कॉल करें।", nextDays: "अगले खाली दिन", from: "से", daySay: (d, doc) => `${doc ? doc + " के साथ " : ""}${d} चाहिए`,
       yes: "हाँ", no: "नहीं, बदलना है", noSay: "नहीं, मुझे कुछ बदलना है", morning: "सुबह", evening: "शाम",
       ynRe: /(सही है|ठीक है|कर दूँ|कर दूं|बुक करूँ|बुक करूं|क्या मैं)/ },
     "te-IN": { services: "సేవలు & ఫీజులు", doctors: "డాక్టర్లు", timings: "సమయాలు", mine: "నా అపాయింట్‌మెంట్",
@@ -36,7 +36,7 @@
       addCal: "క్యాలెండర్‌లో చేర్చండి", change: "సమయం మార్చండి", cancel: "రద్దు చేయండి", copy: "కాపీ", copied: "కాపీ అయింది",
       changeSay: "ఈ అపాయింట్‌మెంట్ సమయం మార్చాలి", cancelSay: "ఈ అపాయింట్‌మెంట్ రద్దు చేయండి",
       cancelAsk: "ఈ అపాయింట్‌మెంట్ రద్దు చేయాలా?", mute: "మ్యూట్", unmute: "అన్‌మ్యూట్", onCall: "కాల్‌లో",
-      status: "స్థితి చూడండి", confirmedNow: "క్లినిక్ కన్ఫర్మ్ చేసింది", notConfirmed: "క్లినిక్ ఈ బుకింగ్‌ను కన్ఫర్మ్ చేయలేకపోయింది", confirmedNote: "శుభవార్త: క్లినిక్ మీ బుకింగ్‌ను కన్ఫర్మ్ చేసింది.", notConfirmedNote: "క్లినిక్ ఈ బుకింగ్‌ను కన్ఫర్మ్ చేయలేకపోయింది. వేరే సమయం కోసం దయచేసి కాల్ చేయండి.", nextDays: "తదుపరి ఖాళీ రోజులు", from: "నుండి", daySay: (d, doc) => `${doc ? doc + " గారితో " : ""}${d} కావాలి`,
+      isFree: "ఖాళీగా ఉంది", isTaken: "బుక్ అయింది · దగ్గరలో ఖాళీ సమయాలు", status: "స్థితి చూడండి", confirmedNow: "క్లినిక్ కన్ఫర్మ్ చేసింది", notConfirmed: "క్లినిక్ ఈ బుకింగ్‌ను కన్ఫర్మ్ చేయలేకపోయింది", confirmedNote: "శుభవార్త: క్లినిక్ మీ బుకింగ్‌ను కన్ఫర్మ్ చేసింది.", notConfirmedNote: "క్లినిక్ ఈ బుకింగ్‌ను కన్ఫర్మ్ చేయలేకపోయింది. వేరే సమయం కోసం దయచేసి కాల్ చేయండి.", nextDays: "తదుపరి ఖాళీ రోజులు", from: "నుండి", daySay: (d, doc) => `${doc ? doc + " గారితో " : ""}${d} కావాలి`,
       yes: "అవును", no: "కాదు, మార్చాలి", noSay: "కాదు, నేను ఏదో మార్చాలి", morning: "ఉదయం", evening: "సాయంత్రం",
       ynRe: /(సరేనా|సరైనదేనా|కదా|చేయమంటారా|చేయనా|బుక్ చేయాలా)/ },
   };
@@ -295,6 +295,11 @@
           const free = r.doctors.filter(d => d.available && d.available.length);
           if (free.length) card("", "🗓️", `Free times · ${r.weekday} ${r.date.slice(8)}/${r.date.slice(5, 7)}`,
             free.map(d => `<div><b>${esc(d.provider)}</b> <span class="muted small">${esc(d.specialty || "")}</span>${slotsHtml(d.available.slice(0, 6), d.provider, dayLabel(r))}</div>`).join(""));
+        } else if (r.requested_time_free === true) {
+          // the patient already picked this time: confirm it, don't show a new list to choose from
+          note(`✓ ${dayLabel(r)}, ${r.requested_time}${r.provider ? " with " + r.provider : ""} ${t().isFree}`);
+        } else if (r.requested_time_free === false && (r.nearest_free_times || []).length) {
+          card("pending", "🗓️", esc(`${r.requested_time} ${t().isTaken}`), slotsHtml(r.nearest_free_times, r.provider, dayLabel(r)));
         } else if (r.available && r.available.length) {
           card("", "🗓️", `${esc(r.provider || "Free times")} · ${esc(r.weekday)}`, slotsHtml(r.available.slice(0, 8), r.provider, dayLabel(r)));
         }

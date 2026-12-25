@@ -67,3 +67,17 @@ def test_question_with_trailing_ellipsis():
     assert is_question("Which doctor would you prefer? …")
     assert strip_control_notes("Which doctor would you prefer? …") == "Which doctor would you prefer?"
     assert strip_control_notes("…") == ""
+
+
+def test_time_in_text():
+    from app.tools.registry import _time_in
+    assert _time_in("Monday 28 Dec, 5:40 PM with Dr. Lakshmi Devi, please") == "17:40"
+    assert _time_in("tomorrow 11 am") == "11:00" and _time_in("12:20 pm") == "12:20" and _time_in("12 am") == "00:00"
+    assert _time_in("I'm Sai, 90000 12345") is None and _time_in("at 5") is None and _time_in("") is None
+
+
+async def test_picked_time_is_checked_even_if_the_model_forgets_it(executor, ctx, frozen):
+    """Seen live: the patient tapped 5:40 PM and got a fresh list from 9 AM, as if they had to choose again."""
+    ctx.last_user_text = f"{frozen.strftime('%A')}, 5:40 PM with Dr. Lakshmi Devi, please"
+    r = await executor.run(ctx, "check_availability", {"date": frozen.isoformat(), "provider_id": "dr-lakshmi"})
+    assert r["requested_time_free"] is True and r["requested_time"] == "5:40 PM"

@@ -376,6 +376,7 @@ class CallSession:
         self.messages[0]["content"] = self._base_prompt + language_rule(self.ctx.language, self.romanized)
         if user_text is not None:  # None = carry on after an interruption without words
             self.messages.append({"role": "user", "content": user_text})
+            self.ctx.last_user_text = user_text
         chunker = SentenceChunker()
         notes = ControlNoteFilter()
         tts: TTSStream | None = None
