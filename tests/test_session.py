@@ -333,13 +333,15 @@ async def test_tts_is_connected_while_llm_thinks_and_unused_stream_closed(db, bu
 
 async def test_latency_is_time_to_first_audio_not_whole_turn(db, business, executor, monday):
     llm = FakeLLM([tool("check_availability", "c1", date=monday.isoformat(), provider_id="dr-rao"),
-                   text("Dr. Rao is free at ten.")], delay=0.3)  # every LLM chunk is slow
+                   text("Dr. Rao is free at ten.")], delay=1.0)  # every LLM chunk is slow
     session, transport, stt = await make_session(db, business, executor, llm)
     await wait_for(lambda: session._response.done())
     await say(stt, "Is Dr. Rao free on Monday?")
-    await wait_for(lambda: transport.of_type("metrics"), timeout=5)
-    # The filler plays after one slow LLM round (~0.3 s), not after both rounds (~0.6 s).
-    assert transport.of_type("metrics")[-1]["latency_ms"] < 550
+    await wait_for(lambda: transport.of_type("metrics"), timeout=8)
+    # The filler plays after one slow LLM round (~1 s), not after both rounds (~2 s).
+    # Wide margins on purpose: shared CI machines can stall for a few hundred ms.
+    latency = transport.of_type("metrics")[-1]["latency_ms"]
+    assert 900 < latency < 1600
     await session.close()
 
 
