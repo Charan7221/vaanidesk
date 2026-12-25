@@ -22,7 +22,7 @@ async def wait_for(cond, timeout=3.0):
 
 async def make_session(db, business, executor, llm, tts=None, language="en-IN", channel="browser"):
     call = await db.create_call(channel="browser", caller="+919999999999")
-    ctx = ToolContext(call_id=call.id, channel="browser", caller_phone="+919999999999", language=language)
+    ctx = ToolContext(call_id=call.id, channel=channel, caller_phone="+919999999999", language=language)
     stt = FakeSTT()
     deps = SessionDeps(business=business, db=db, stt=stt, llm=llm, tts=tts or FakeTTS(), tools=executor,
                        end_of_turn_delay_ms=10)
@@ -475,3 +475,25 @@ async def test_no_tool_runs_in_the_same_breath_as_a_question(db, business, execu
     await wait_for(lambda: len(llm.calls) >= 1 and session._response.done(), timeout=3)
     assert not transport.of_type("tool")   # the booking waits for the caller's yes
     await session.close()
+
+
+
+async def test_website_voice_down_tells_the_patient_to_type(db, business, executor):
+    """Speech service out of credits: the patient must not keep talking to a silent call."""
+    session, transport, stt = await make_session(db, business, executor, FakeLLM())
+    await wait_for(lambda: session._response.done())
+    await stt.push(STTEvent("closed", text="received 1003 Credits exhausted"))
+    await wait_for(lambda: transport.of_type("voice_unavailable"))
+    assert "type" in transport.of_type("voice_unavailable")[0]["message"]
+    assert not session.closed.is_set()  # the typed chat carries on
+    await session.close()
+
+
+async def test_phone_voice_down_hands_the_caller_to_staff(db, business, executor):
+    session, transport, stt = await make_session(db, business, executor, FakeLLM(), channel="phone")
+    await wait_for(lambda: session._response.done())
+    await stt.push(STTEvent("closed", text="received 1003 Credits exhausted"))
+    await wait_for(lambda: session.closed.is_set(), timeout=5)
+    if business.handoff_number:
+        assert transport.transferred_to == business.handoff_number
+    assert [f for f in await db.follow_ups() if f.kind == "outage"]  # staff see it and can call back

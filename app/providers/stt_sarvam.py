@@ -66,9 +66,12 @@ class SarvamSTTStream(STTStream):
                         await self._queue.put(STTEvent("utterance_end", language=lang))
                 elif mtype == "error":
                     await self._queue.put(STTEvent("error", text=str(data.get("error") or data)))
+            if not self._closed:  # the server ended the stream while the call was still on
+                await self._queue.put(STTEvent("closed", text="speech service closed the connection"))
         except Exception as exc:
             if not self._closed:
                 log.warning("Sarvam STT connection ended: %s", exc)
+                await self._queue.put(STTEvent("closed", text=str(exc)[:300]))
         finally:
             await self._queue.put(None)
 

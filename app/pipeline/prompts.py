@@ -45,6 +45,19 @@ OUTAGE_ACTION = {
 }
 
 
+# Shown in the website chat when speech recognition or the voice can't be used (e.g. the voice service is out of
+# credits): the patient can still type, and must not sit talking to a silent call.
+VOICE_DOWN = {
+    "en-IN": "Voice isn't working right now. Please type your message below and I'll reply here.",
+    "hi-IN": "अभी आवाज़ काम नहीं कर रही है। कृपया नीचे अपना संदेश लिखें, मैं यहीं जवाब दूँगी।",
+    "te-IN": "ప్రస్తుతం వాయిస్ పనిచేయడం లేదు. దయచేసి కింద మీ సందేశం టైప్ చేయండి, నేను ఇక్కడే జవాబిస్తాను.",
+}
+
+
+def voice_down_message(language: str) -> str:
+    return VOICE_DOWN.get(language, VOICE_DOWN["en-IN"])
+
+
 def outage_message(language: str, action: str) -> str:
     lang = language if language in OUTAGE else "en-IN"
     return OUTAGE[lang].format(action=OUTAGE_ACTION[action][lang])

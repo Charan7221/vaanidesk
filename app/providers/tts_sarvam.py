@@ -197,8 +197,15 @@ class SarvamTTS(TTSProvider):
         self.pace = pace
         self.mode = mode
         self._paused_until = 0.0
+        self._pause_reason = ""
+
+    @property
+    def unavailable_reason(self) -> str | None:
+        """Set while voice is paused (e.g. out of credits): replies are text-only."""
+        return self._pause_reason if time.monotonic() < self._paused_until else None
 
     def _billing_error(self, message: str) -> None:
+        self._pause_reason = message
         if time.monotonic() >= self._paused_until:
             log.error("Sarvam TTS: %s Replies will be text-only for the next %d minutes.", message, NO_CREDIT_PAUSE_S // 60)
         self._paused_until = time.monotonic() + NO_CREDIT_PAUSE_S

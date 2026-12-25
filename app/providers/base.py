@@ -21,9 +21,10 @@ class STTEvent:
       - "final": a finalised transcript segment
       - "utterance_end": the caller finished their turn
       - "error": provider error (text holds the message)
+      - "closed": the provider ended the stream mid-call (e.g. out of credits): no more speech will be heard
     """
 
-    kind: Literal["speech_started", "interim", "final", "utterance_end", "error"]
+    kind: Literal["speech_started", "interim", "final", "utterance_end", "error", "closed"]
     text: str = ""
     language: str | None = None
 

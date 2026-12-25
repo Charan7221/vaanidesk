@@ -40,6 +40,7 @@ from .prompts import (
     split_glued,
     strip_control_notes,
     system_prompt,
+    voice_down_message,
 )
 from .text import SentenceChunker, detect_script_language, looks_unfinished
 from .trace import TurnTrace
@@ -96,6 +97,7 @@ def _missing_args(tc) -> bool:
 
 class CallSession:
     def __init__(self, deps: SessionDeps, transport, ctx: ToolContext):
+        self._voice_down = False
         self.d = deps
         self.t = transport
         self.ctx = ctx
@@ -209,6 +211,21 @@ class CallSession:
                 self._schedule_end_of_turn(self.d.incomplete_turn_delay_ms if incomplete else None)
         elif ev.kind == "error":
             log.warning("STT error: %s", ev.text)
+        elif ev.kind == "closed":
+            await self._voice_unavailable(f"speech recognition stopped: {ev.text}")
+
+    async def _voice_unavailable(self, reason: str) -> None:
+        """Speech recognition or the voice is down. Never leave someone talking to a silent line."""
+        if self._voice_down or self.closed.is_set():
+            return
+        self._voice_down = True
+        log.warning("[%s] voice unavailable: %s", self.ctx.call_id, reason)
+        if self.ctx.channel == "phone":
+            # A phone caller can't type: apologise (if the voice still works), log a call-back and pass the
+            # call to staff. Run it as its own task: it ends the session, which cancels this one.
+            spawn(self._handle_outage("", RuntimeError(reason), []), name=f"voice-down-{self.ctx.call_id}")
+        else:
+            await self.t.send_event({"type": "voice_unavailable", "message": voice_down_message(self.ctx.language)})
 
     #: a language switch needs a real sentence, not a name / "ok" / "yes". Switching *to English*
     #: needs more evidence, because Indian callers say names and English words ("doctor",
@@ -314,7 +331,7 @@ class CallSession:
             try:
                 tts = await self.d.tts.open(lang, self.t.sample_rate)
             except Exception as exc:
-                log.warning("voice unavailable for the greeting: %s", exc)
+                await self._voice_unavailable(f"voice could not start: {exc}")
                 return
             player = asyncio.create_task(self._play(tts, asyncio.Event()))
             try:
@@ -324,9 +341,13 @@ class CallSession:
             except Exception as exc:  # the greeting text is already on screen; just no audio
                 log.warning("voice failed during the greeting: %s", exc)
                 player.cancel()
+                await self._voice_unavailable(f"voice failed: {exc}")
                 return
             finally:
                 await tts.close()
+            if getattr(self.d.tts, "unavailable_reason", None) or isinstance(tts, SilentTTS):
+                await self._voice_unavailable(f"voice paused: {getattr(self.d.tts, 'unavailable_reason', '') or 'no audio'}")
+                return
 
     async def _respond(self, user_text: str | None) -> None:
         t0 = self._turn_end_at or time.monotonic()
@@ -484,6 +505,8 @@ class CallSession:
                 await self.d.db.add_turn(self.ctx.call_id, "assistant", reply, language=self.ctx.language,
                                          latency_ms=latency_ms, meta={"timing": timing})
                 log.info("[%s] turn_timing %s", self.ctx.call_id, json.dumps(timing, separators=(",", ":")))
+            if getattr(self.d.tts, "unavailable_reason", None) or isinstance(tts, SilentTTS):
+                await self._voice_unavailable(f"voice paused: {getattr(self.d.tts, 'unavailable_reason', '') or 'TTS failed'}")
             await self._run_pending_action()
         except asyncio.CancelledError:
             # Barge-in: remember what was actually said so the LLM has the right context.

@@ -377,6 +377,10 @@
       case "hangup": note("The conversation has ended."); break;
       case "transfer": break;
       case "error": hideTyping(); note(ev.message, true); break;
+      case "voice_unavailable":
+        voiceDown = ev.message;
+        if (inCall && mode === "voice") voiceToText();
+        break;
     }
   }
 
@@ -405,7 +409,18 @@
     return connecting;
   }
 
+  // The voice service is down (e.g. out of credits): say so, stop the mic and carry on as a typed chat.
+  let voiceDown = null;
+  function voiceToText() {
+    note(voiceDown, true);
+    cleanupMic(); stopPlayback();
+    mode = "text"; voiceReplies = false; $("voiceToggle").setAttribute("aria-pressed", "false");
+    setState("idle", "Voice unavailable, please type");
+    updateButtons();
+    input.focus();
+  }
   async function startVoice() {
+    if (voiceDown) { note(voiceDown, true); input.focus(); return; }
     $("callBtn").disabled = true;
     try {
       micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
