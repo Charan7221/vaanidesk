@@ -276,6 +276,26 @@ async def shoot(state: AppState, today: date) -> None:
                 await page.click("details.cal-menu summary")
         await page.set_viewport_size({"width": 1440, "height": 900})
 
+        # pilot mode: the patient's status page, then staff confirm, then the page and the chat card update
+        code = (await page.inner_text(".card.pending dd.code")).strip().lower()
+        status = await ctx.new_page()
+        await status.set_viewport_size({"width": 420, "height": 760})
+        await status.goto(f"{BASE}/b/{code}")
+        await status.wait_for_selector(".bk-card.pending")
+        await status.screenshot(path=str(OUT / "booking-status-pending.png"))
+        staff = await browser.new_context()
+        await staff.request.post(f"{BASE}/api/login", data={"email": OWNER[0], "password": OWNER[1]})
+        r = await staff.request.post(f"{BASE}/api/pending/appointment/{code}", data={"approve": True})
+        assert r.ok, await r.text()
+        await staff.close()
+        await status.reload()
+        await status.wait_for_selector(".bk-card.confirmed")
+        await status.screenshot(path=str(OUT / "booking-status-confirmed.png"))
+        await status.close()
+        await page.wait_for_selector(".card.ok.updated", timeout=20000)  # the chat card turns green by itself
+        await page.evaluate("document.getElementById('chatBody').scrollTop = 1e6")
+        await snap("demo-confirmed")
+
         # staff pages as the clinic owner
         await ctx.request.post(f"{BASE}/api/login", data={"email": OWNER[0], "password": OWNER[1]})
         await page.goto(f"{BASE}/dashboard")

@@ -269,15 +269,25 @@ async def decide(kind: str, item_id: str, body: DecisionIn, request: Request) ->
         what = f"OPD token {token.number} on {token.day}"
     else:
         raise HTTPException(422, "kind must be appointment or token")
+    told = False
     if phone or email:
-        text = (f"{biz.name}: your {what} for {name} is confirmed." if body.approve else
+        link = state.tools.status_link(item_id)
+        text = (f"{biz.name}: your {what} for {name} is confirmed. Details: {link}" if body.approve else
                 f"{biz.name}: sorry, we couldn't confirm your {what} for {name}. Please call us on {biz.phone}.")
         head = "Booking confirmed" if body.approve else "We couldn't confirm your booking"
-        await state.notifier.notify_patient(biz, kind="pilot", phone=phone, email=email, msg=Message(
+        res = await state.notifier.notify_patient(biz, kind="pilot", phone=phone, email=email, msg=Message(
             text=text, subject=f"{head} · {biz.name}", title=head, lines=[("Patient", name), ("Booking", what),
                                                                          ("Clinic", biz.name), ("Phone", biz.phone)]))
+        told = bool(res.get("sent"))
+    if not told:
+        # No WhatsApp/SMS/email set up, no contact details, or every channel failed: someone has to call, or the
+        # patient never finds out. (A failed message is also retried; this makes sure it isn't forgotten.)
+        await state.db.add_follow_up(
+            "tell_patient", f"Tell {name} their {what} is " + ("confirmed." if body.approve else
+                                                                "NOT confirmed (ask them to pick another time)."),
+            phone=phone, patient_name=name)
     await audit(request, "pilot.confirm" if body.approve else "pilot.reject", f"{kind}:{item_id}", patient=name)
-    return {"approved": body.approve}
+    return {"approved": body.approve, "patient_told": told, "phone": phone}
 
 
 # ------------------------------------------------------------------ messages to patients

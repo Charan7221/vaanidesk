@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>VaaniDesk Dashboard</title>
-  <link rel="stylesheet" href="/static/style.css?v=19" />
+  <link rel="stylesheet" href="/static/style.css?v=20" />
 </head>
 <body>
 <header class="top" data-app>
@@ -24,6 +24,7 @@
     <span class="small muted" id="period"></span>
     <button class="primary" id="newMsg" style="margin-left:auto">Message a patient</button>
   </section>
+  <div class="decision-note" id="decisionNote" role="status" hidden></div>
   <section class="panel attention" id="attention" hidden>
     <h2>Needs attention <span class="badge warn" id="attnCount"></span></h2>
     <ul class="setup-warn small" id="setupWarn" hidden></ul>
@@ -92,7 +93,7 @@
   <div class="body"><div id="dlgBody" class="transcript" style="height:auto"></div></div>
 </dialog>
 <script src="/static/format.js?v=1"></script>
-<script src="/static/dashboard.js?v=16"></script>
+<script src="/static/dashboard.js?v=17"></script>
 <script src="/static/nav.js?v=3"></script>
 </body>
 </html>

@@ -123,15 +123,18 @@ def test_dashboard_attention_confirm_and_reject(settings):
             assert {p["kind"] for p in att["pending"]} == {"appointment", "token"}
             assert att["follow_ups"][0]["reason"] == "wants a home visit"
 
-            assert c.post(f"/api/pending/appointment/{a['appointment_id']}", auth=AUTH,
-                          json={"approve": True}).json() == {"approved": True}
+            decided = c.post(f"/api/pending/appointment/{a['appointment_id']}", auth=AUTH, json={"approve": True}).json()
+            assert decided["approved"] is True
             assert c.post(f"/api/pending/token/{t['token_id']}", auth=AUTH, json={"approve": False}).status_code == 200
             assert c.post("/api/pending/nope/x", auth=AUTH, json={"approve": True}).status_code == 422
             fu = att["follow_ups"][0]["id"]
             assert c.post(f"/api/follow-ups/{fu}/done", auth=AUTH, json={"note": "called back"}).json()["done"]
 
             after = c.get("/api/attention", auth=AUTH).json()
-            assert after["pending"] == [] and after["follow_ups"] == []
+            # what's left: "tell the patient" items, only when the patient couldn't be messaged
+            assert after["pending"] == []
+            assert all(f["kind"] == "tell_patient" for f in after["follow_ups"])
+            assert bool(after["follow_ups"]) != decided["patient_told"]
             appt = c.portal.call(state.db.get_appointment, a["appointment_id"])
             token = c.portal.call(state.tools.opd.get, t["token_id"])
             assert appt.confirmed is True and token.status == "cancelled"
@@ -210,3 +213,39 @@ def test_browser_chat_greets_once(business):
     multi = business.model_copy(update={"multilingual_greeting": "full"})
     assert len(greeting_segments(multi, "en-IN", single=True)) == 1
     assert len(greeting_segments(multi, "en-IN")) >= len(greeting_segments(multi, "en-IN", single=True))
+
+
+
+def test_patient_can_see_when_the_clinic_confirms(settings):
+    """Pilot mode end to end: the booking's status page says "waiting", then "confirmed" after staff approve.
+    With no WhatsApp/SMS set up, staff are told to call the patient (and it goes on the follow-up list)."""
+    state = AppState.build(settings, stt=FakeSTT(), llm=FakeLLM(), tts=FakeTTS())
+    state.business.pilot_mode = True
+    state.notifier.channels = {}  # nothing set up: the patient can't be messaged
+    day = next_weekday(state.business, 0)
+    original = Business.now
+    Business.now = lambda self: datetime(day.year, day.month, day.day, 8, 0, tzinfo=self.tz)
+    try:
+        with TestClient(create_app(settings, state)) as c:
+            from app.tools.registry import ToolContext
+            ctx = ToolContext(call_id="c9", channel="browser", caller_phone="+919000077777")
+            a = c.portal.call(state.tools.run, ctx, "book_appointment", {
+                "patient_name": "Sita Lakshmi", "date": day.isoformat(), "time": "09:00", "provider_id": "dr-rao"})
+            code = a["appointment_id"]
+            assert a["status_url"].endswith(f"/b/{code}") and "status link" in a["tell_caller"]
+            assert c.get(f"/b/{code}").status_code == 200  # the page itself
+            st = c.get(f"/api/booking-status/{code}").json()
+            assert st["status"] == "pending" and st["patient"] == "Sita L." and "phone" not in st
+            found = c.portal.call(state.tools.run, ctx, "find_appointments", {})
+            assert found["appointments"][0]["status"] == "waiting for the clinic to confirm"
+
+            res = c.post(f"/api/pending/appointment/{code}", auth=AUTH, json={"approve": True}).json()
+            assert res["patient_told"] is False and res["phone"] == "+919000077777"
+            assert c.get(f"/api/booking-status/{code}").json()["status"] == "confirmed"
+            items = c.get("/api/attention", auth=AUTH).json()["follow_ups"]
+            assert [f["kind"] for f in items] == ["tell_patient"] and "confirmed" in items[0]["reason"]
+
+            assert c.get("/api/booking-status/000000000000").status_code == 404
+            assert c.get("/api/booking-status/../../etc").status_code == 404
+    finally:
+        Business.now = original

@@ -13,7 +13,7 @@ from typing import Any
 
 from ..background import spawn
 from ..business import Business
-from ..db import as_utc
+from ..db import as_utc, current_clinic
 from ..knowledge import KnowledgeStore
 from ..messaging import Message, Notifier, valid_email
 from ..phone import validate_phone
@@ -518,12 +518,16 @@ class ToolExecutor:
             await self.cal.db.update_appointment(appt.id, email=email)
         appt.confirmed = False if pending else appt.confirmed
         channels = self._notify("booking", self._appt_message("booked", appt, when, provider, fee["label"]), phone, email)
+        how = (" We'll send you a message once it's confirmed." if channels else
+               " You can call back and ask me any time whether it's confirmed." if ctx.channel == "phone" else
+               " You can check it with the status link on your booking card, or ask me any time.")
         return {"booked": True, "appointment_id": appt.id, "when": when, **_times(appt),
                 "provider": provider.name if provider else None, "fee": fee["label"],
                 "confirmation_sms": bool(channels), "confirmation_channels": channels,
+                "status_url": self.status_link(appt.id),
                 **({"pending_confirmation": True, "status": "requested, NOT confirmed",
-                    "tell_caller": "Your appointment is requested. The clinic will confirm it shortly."} if pending else
-                   {"status": "confirmed"})}
+                    "tell_caller": "Your appointment is requested. The clinic will confirm it shortly." + how}
+                   if pending else {"status": "confirmed"})}
 
     async def _record_fee(self, appt, name: str, phone: str | None, provider_id: str | None, day: date) -> dict:
         """Register the patient and work out the fee (first visit or free follow-up) for an appointment."""
@@ -597,12 +601,14 @@ class ToolExecutor:
                 "moved": "Appointment moved", "change_requested": "Change request received",
                 "cancelled": "Appointment cancelled"}[kind]
         text = {"booked": f"{self.biz.name}: {head} for {appt.patient_name} with {doctor} on {when}. Ref {appt.id}. "
-                          + ("The clinic will confirm shortly." if pending else f"Address: {self.biz.address}"),
+                          + (f"The clinic will confirm shortly. Status: {self.status_link(appt.id)}" if pending
+                             else f"Address: {self.biz.address}"),
                 "moved": f"{self.biz.name}: Your appointment for {appt.patient_name} has been moved to {when} "
                          f"with {doctor}. Ref {appt.id}.",
                 "change_requested": f"{self.biz.name}: We received your request to move {appt.patient_name}'s "
                                     f"appointment to {when} with {doctor}. The clinic will confirm shortly; your "
-                                    f"current appointment on {previous} stays booked until then. Ref {appt.id}.",
+                                    f"current appointment on {previous} stays booked until then. Ref {appt.id}. "
+                                    f"Status: {self.status_link(appt.id)}",
                 "cancelled": f"{self.biz.name}: The appointment for {appt.patient_name} on {when} with {doctor} "
                              f"is cancelled. Call {self.biz.phone or self.biz.handoff_number} to book again."}[kind]
         return Message(text=text, subject=f"{head} · {self.biz.name}", title=head, lines=[
@@ -614,8 +620,14 @@ class ToolExecutor:
             "To cancel or change, reply to this message or call the clinic.")
 
     def _describe(self, a) -> dict:
+        status = ("waiting for the clinic to confirm" if a.confirmed is False else "confirmed")
         return {"appointment_id": a.id, "patient_name": a.patient_name, "provider_id": a.provider_id,
-                "when": slot(as_utc(a.start).astimezone(self.biz.tz))}
+                "when": slot(as_utc(a.start).astimezone(self.biz.tz)), "status": status}
+
+    def status_link(self, code: str) -> str:
+        """The patient's private status page for a booking (see app/api/booking_status.py)."""
+        from ..api.booking_status import status_url
+        return status_url(self.twilio.s.public_base_url, code, current_clinic.get())
 
     @staticmethod
     def _trusted_phones(ctx: ToolContext) -> set[str]:
@@ -853,7 +865,7 @@ class ToolExecutor:
             channels = self._notify("token", msg, phone, email)
         return {"issued": True, "already_had_token": not created, **pos,
                 "patient_number": patient.number if patient else None, "confirmation_sms": bool(channels),
-                "confirmation_channels": channels,
+                "confirmation_channels": channels, "status_url": self.status_link(token.id),
                 **({"pending_confirmation": True} if token.confirmed is False else {}),
                 "instruction": "Tell the caller the token number, the doctor, the session and the time to arrive by "
                                "(say it is an estimate). If already_had_token is true, say they already have this "

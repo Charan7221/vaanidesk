@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Your booking</title>
+  <link rel="stylesheet" href="/static/style.css?v=20" />
+  <link rel="stylesheet" href="/static/booking.css?v=1" />
+</head>
+<body class="bk-page">
+<main class="bk">
+  <p class="bk-clinic" id="clinic">&nbsp;</p>
+  <section class="bk-card" id="card" aria-live="polite">
+    <div class="bk-status" id="status"><span class="bk-dot"></span><span id="statusText">Loading your booking…</span></div>
+    <p class="bk-hint" id="hint"></p>
+    <dl class="bk-details" id="details" hidden></dl>
+    <div class="bk-actions" id="actions"></div>
+  </section>
+  <p class="bk-foot" id="foot"></p>
+</main>
+<script src="/static/booking.js?v=1"></script>
+</body>
+</html>

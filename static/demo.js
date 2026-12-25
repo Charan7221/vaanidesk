@@ -18,7 +18,7 @@
       addCal: "Add to calendar", change: "Change time", cancel: "Cancel", copy: "Copy", copied: "Copied",
       changeSay: "I want to change the time of this appointment", cancelSay: "Please cancel this appointment",
       cancelAsk: "Cancel this appointment?", mute: "Mute", unmute: "Unmute", onCall: "On call",
-      nextDays: "Next free days", from: "from", daySay: (d, doc) => `${d}${doc ? " with " + doc : ""}, please`,
+      status: "Check status", confirmedNow: "Confirmed by the clinic", notConfirmed: "The clinic couldn't confirm this booking", confirmedNote: "Good news: the clinic has confirmed your booking.", notConfirmedNote: "The clinic couldn't confirm this booking. Please call them to pick another time.", nextDays: "Next free days", from: "from", daySay: (d, doc) => `${d}${doc ? " with " + doc : ""}, please`,
       yes: "Yes", no: "No, change it", noSay: "No, I want to change something", morning: "Morning", evening: "Evening",
       ynRe: /\b(shall i|should i|may i book|is (that|this) (right|correct|okay|ok)|correct|right|confirm|do you want me|would you like me|kar (du|doon|dun|dein|de)|theek hai|sahi hai|book karun|cheyana|cheyyana|cheyamantara|sarena|correct ena|kada)\b/i },
     "hi-IN": { services: "सेवाएँ और फ़ीस", doctors: "डॉक्टर", timings: "समय", mine: "मेरी अपॉइंटमेंट",
@@ -27,7 +27,7 @@
       addCal: "कैलेंडर में जोड़ें", change: "समय बदलें", cancel: "रद्द करें", copy: "कॉपी", copied: "कॉपी हो गया",
       changeSay: "मुझे इस अपॉइंटमेंट का समय बदलना है", cancelSay: "यह अपॉइंटमेंट रद्द कर दीजिए",
       cancelAsk: "यह अपॉइंटमेंट रद्द करें?", mute: "म्यूट", unmute: "अनम्यूट", onCall: "कॉल पर",
-      nextDays: "अगले खाली दिन", from: "से", daySay: (d, doc) => `${doc ? doc + " के साथ " : ""}${d} चाहिए`,
+      status: "स्थिति देखें", confirmedNow: "क्लिनिक ने कन्फ़र्म कर दिया", notConfirmed: "क्लिनिक यह बुकिंग कन्फ़र्म नहीं कर सका", confirmedNote: "अच्छी ख़बर: क्लिनिक ने आपकी बुकिंग कन्फ़र्म कर दी है।", notConfirmedNote: "क्लिनिक यह बुकिंग कन्फ़र्म नहीं कर सका। कृपया दूसरा समय लेने के लिए कॉल करें।", nextDays: "अगले खाली दिन", from: "से", daySay: (d, doc) => `${doc ? doc + " के साथ " : ""}${d} चाहिए`,
       yes: "हाँ", no: "नहीं, बदलना है", noSay: "नहीं, मुझे कुछ बदलना है", morning: "सुबह", evening: "शाम",
       ynRe: /(सही है|ठीक है|कर दूँ|कर दूं|बुक करूँ|बुक करूं|क्या मैं)/ },
     "te-IN": { services: "సేవలు & ఫీజులు", doctors: "డాక్టర్లు", timings: "సమయాలు", mine: "నా అపాయింట్‌మెంట్",
@@ -36,7 +36,7 @@
       addCal: "క్యాలెండర్‌లో చేర్చండి", change: "సమయం మార్చండి", cancel: "రద్దు చేయండి", copy: "కాపీ", copied: "కాపీ అయింది",
       changeSay: "ఈ అపాయింట్‌మెంట్ సమయం మార్చాలి", cancelSay: "ఈ అపాయింట్‌మెంట్ రద్దు చేయండి",
       cancelAsk: "ఈ అపాయింట్‌మెంట్ రద్దు చేయాలా?", mute: "మ్యూట్", unmute: "అన్‌మ్యూట్", onCall: "కాల్‌లో",
-      nextDays: "తదుపరి ఖాళీ రోజులు", from: "నుండి", daySay: (d, doc) => `${doc ? doc + " గారితో " : ""}${d} కావాలి`,
+      status: "స్థితి చూడండి", confirmedNow: "క్లినిక్ కన్ఫర్మ్ చేసింది", notConfirmed: "క్లినిక్ ఈ బుకింగ్‌ను కన్ఫర్మ్ చేయలేకపోయింది", confirmedNote: "శుభవార్త: క్లినిక్ మీ బుకింగ్‌ను కన్ఫర్మ్ చేసింది.", notConfirmedNote: "క్లినిక్ ఈ బుకింగ్‌ను కన్ఫర్మ్ చేయలేకపోయింది. వేరే సమయం కోసం దయచేసి కాల్ చేయండి.", nextDays: "తదుపరి ఖాళీ రోజులు", from: "నుండి", daySay: (d, doc) => `${doc ? doc + " గారితో " : ""}${d} కావాలి`,
       yes: "అవును", no: "కాదు, మార్చాలి", noSay: "కాదు, నేను ఏదో మార్చాలి", morning: "ఉదయం", evening: "సాయంత్రం",
       ynRe: /(సరేనా|సరైనదేనా|కదా|చేయమంటారా|చేయనా|బుక్ చేయాలా)/ },
   };
@@ -211,10 +211,41 @@
         `<button type="button" data-ics="${esc(r.appointment_id)}">Apple / Outlook</button></div></details>` : "") +
       `<button type="button" data-say="${esc(L.changeSay)}">${esc(L.change)}</button>` +
       `<button type="button" class="danger" data-cancel="1">${esc(L.cancel)}</button>` +
-      `<button type="button" data-copy="${esc(r.appointment_id)}">${esc(L.copy)}</button></div>`;
+      `<button type="button" data-copy="${esc(r.appointment_id)}">${esc(L.copy)}</button>` +
+      (r.status_url ? `<a class="status-link" href="${esc(statusPath(r.status_url))}" target="_blank" rel="noopener">${esc(L.status)}</a>` : "") +
+      `</div>`;
     const details = kv([["Doctor", r.provider], [timeLabel || "When", r.when], ["Fee", String(r.fee || "").replace(/ consultation fee$/, "")], ["Confirmation", sentVia(r)]])
       .replace("</dl>", `<dt>${esc(L.code)}</dt><dd class="code">${esc(code)}</dd></dl>`);  // one list, no gap
-    card(kind, icon, title, details + actions);
+    const el = card(kind, icon, title, details + actions);
+    if (r.pending_confirmation) watchStatus(r.appointment_id, el);
+  }
+
+  // ------------------------------------------------------------ pilot mode: the card turns green once staff confirm
+  // (the patient may also have closed the chat: the status page and the clinic's message cover that case).
+  const statusPath = (url) => { try { const u = new URL(url, location.href); return u.pathname + u.search; } catch (_) { return url; } };
+  const watched = new Map();  // booking code -> card element
+  let watchTimer = null;
+  function watchStatus(code, el) {
+    if (!code || !el) return;
+    watched.set(code, el);
+    if (!watchTimer) watchTimer = setInterval(checkStatuses, 15000);
+  }
+  async function checkStatuses() {
+    for (const [code, el] of watched) {
+      try {
+        const q = cfg.clinic && cfg.clinic !== "default" ? `?c=${encodeURIComponent(cfg.clinic)}` : "";
+        const r = await fetch(`/api/booking-status/${encodeURIComponent(code)}${q}`, { cache: "no-store" });
+        if (!r.ok) continue;
+        const d = await r.json();
+        if (d.status === "pending") continue;
+        watched.delete(code);
+        const L = t(), ok = d.status === "confirmed";
+        el.className = `card ${ok ? "ok" : "alert"} updated`;
+        el.querySelector(".card-head").innerHTML = `<span class="ic">${ok ? "✓" : "!"}</span>${esc(ok ? L.confirmedNow : L.notConfirmed)}`;
+        note(ok ? L.confirmedNote : L.notConfirmedNote, !ok);
+      } catch (_) { /* try again next round */ }
+    }
+    if (!watched.size) { clearInterval(watchTimer); watchTimer = null; }
   }
   const icsTime = (iso) => new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
   const icsText = (s) => String(s || "").replace(/[\\;,]/g, (c) => "\\" + c).replace(/\n/g, "\\n");
@@ -282,7 +313,9 @@
         if (r.issued) card(r.pending_confirmation ? "pending" : "ok", "🎫", r.already_had_token ? "You already have this token" : (r.pending_confirmation ? "OPD token requested" : "OPD token"),
           `<div class="token-big"><b>${esc(r.token_number)}</b><div>${esc(r.doctor)}<div class="muted small">${esc(r.weekday)} · ${esc(r.session)}</div></div></div>` +
           kv([["Please arrive by", r.please_arrive_by], ["Estimated turn", r.estimated_turn], ["Patients ahead", r.patients_ahead],
-              ["Fee", r.fee], ["Patient no.", r.patient_number], ["Confirmation", sentVia(r)]]));
+              ["Fee", r.fee], ["Patient no.", r.patient_number], ["Confirmation", sentVia(r)]]) +
+          (r.status_url ? `<div class="card-actions"><a class="status-link" href="${esc(statusPath(r.status_url))}" target="_blank" rel="noopener">${esc(t().status)}</a></div>` : ""));
+        if (r.issued && r.pending_confirmation && r.token_id) watchStatus(r.token_id, msgs.lastElementChild);
         break;
       case "check_opd_status": {
         const t = (r.your_tokens || [])[0];

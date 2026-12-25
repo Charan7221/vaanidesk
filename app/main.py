@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .api.accounts import router as accounts_router
+from .api.booking_status import router as booking_status_router
 from .api.calendar import router as calendar_router
 from .api.dashboard import router as dashboard_router
 from .api.knowledge import router as knowledge_router
@@ -157,6 +158,7 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
     app.include_router(twilio_router)
     app.include_router(browser_router)
     app.include_router(exotel_router)
+    app.include_router(booking_status_router)
     app.include_router(dashboard_router)
     app.include_router(calendar_router)
     app.include_router(knowledge_router)

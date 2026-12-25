@@ -500,3 +500,10 @@ details.step summary { cursor: pointer; list-style: none; }
 details.step summary::before { content: "▸ "; color: var(--accent); }
 details.step[open] summary::before { content: "▾ "; }
 details.step code { display: block; margin-top: 6px; font-size: 11.5px; color: var(--muted); white-space: pre-wrap; }
+
+/* dashboard: result of Confirm / Reject in pilot mode */
+.decision-note { margin: 0 0 14px; padding: 12px 16px; border-radius: var(--radius); font-size: 14.5px; line-height: 1.5;
+  border: 1px solid var(--line); background: var(--panel); }
+.decision-note.ok { background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 30%, transparent); }
+.decision-note.warn { background: var(--mark-soft); border-color: color-mix(in srgb, var(--mark) 45%, transparent); color: var(--mark-ink); }
+.decision-note a { color: inherit; font-weight: 600; }

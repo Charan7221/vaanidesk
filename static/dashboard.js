@@ -66,7 +66,22 @@
 
   const KIND = { outage: "AI failed mid-call", abandoned: "Call ended before booking", callback: "Asked for a call back",
                  transfer_failed: "Transfer failed", rejected: "Booking rejected",
-                 message_failed: "Message didn't reach the patient" };
+                 message_failed: "Message didn't reach the patient", tell_patient: "Tell the patient the decision" };
+  // After Confirm / Reject: say whether the patient was told. If not, staff must call (it's also on the list below).
+  function showDecision(res, ok) {
+    const el = $("decisionNote");
+    if (!res) return;
+    const what = ok ? "Confirmed" : "Rejected";
+    el.className = `decision-note ${res.patient_told ? "ok" : "warn"}`;
+    el.innerHTML = res.patient_told
+      ? `<b>${what}.</b> The patient has been sent a message.`
+      : `<b>${what}, but the patient was NOT messaged</b> (WhatsApp/SMS isn't set up, or it failed). ` +
+        (res.phone ? `Please call them: <a href="tel:${esc(res.phone)}">${esc(phone(res.phone))}</a>. ` : "There is no phone number on this booking. ") +
+        `It's on your follow-up list until you mark it done.`;
+    el.hidden = false;
+    clearTimeout(showDecision.t);
+    if (res.patient_told) showDecision.t = setTimeout(() => { el.hidden = true; }, 8000);
+  }
   async function loadAttention() {
     const a = await api("/api/attention");
     const warn = a.setup_warnings || [];
@@ -90,8 +105,9 @@
         <td><button data-done="${esc(f.id)}">Done</button></td></tr>`).join("");
     document.querySelectorAll("[data-decide]").forEach(b => b.onclick = async () => {
       const ok = b.dataset.ok === "1";
-      if (!ok && !confirm("Reject and cancel this booking? The patient gets an SMS asking them to call.")) return;
-      await api(`/api/pending/${b.dataset.decide}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approve: ok }) });
+      if (!ok && !confirm("Reject and cancel this booking? The patient is told to call the clinic.")) return;
+      const res = await api(`/api/pending/${b.dataset.decide}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approve: ok }) });
+      showDecision(res, ok);
       refresh();
     });
     document.querySelectorAll("[data-done]").forEach(b => b.onclick = async () => {
