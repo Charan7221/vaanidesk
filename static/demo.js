@@ -17,19 +17,25 @@
       mineAsk: "I want to check my appointment", hours: "Opening hours", code: "Booking code",
       addCal: "Add to calendar", change: "Change time", cancel: "Cancel", copy: "Copy", copied: "Copied",
       changeSay: "I want to change the time of this appointment", cancelSay: "Please cancel this appointment",
-      cancelAsk: "Cancel this appointment?", mute: "Mute", unmute: "Unmute", onCall: "On call" },
+      cancelAsk: "Cancel this appointment?", mute: "Mute", unmute: "Unmute", onCall: "On call",
+      yes: "Yes", no: "No, change it", noSay: "No, I want to change something", morning: "Morning", evening: "Evening",
+      ynRe: /\b(shall i|should i|may i book|is (that|this) (right|correct|okay|ok)|correct|right|confirm|do you want me|would you like me)\b/i },
     "hi-IN": { services: "सेवाएँ और फ़ीस", doctors: "डॉक्टर", timings: "समय", mine: "मेरी अपॉइंटमेंट",
       book: "बुक करें", bookSvc: (n) => `मुझे ${n} बुक करना है`, bookDoc: (d) => `${d} के साथ अपॉइंटमेंट चाहिए`,
       mineAsk: "मुझे अपनी अपॉइंटमेंट देखनी है", hours: "क्लिनिक का समय", code: "बुकिंग कोड",
       addCal: "कैलेंडर में जोड़ें", change: "समय बदलें", cancel: "रद्द करें", copy: "कॉपी", copied: "कॉपी हो गया",
       changeSay: "मुझे इस अपॉइंटमेंट का समय बदलना है", cancelSay: "यह अपॉइंटमेंट रद्द कर दीजिए",
-      cancelAsk: "यह अपॉइंटमेंट रद्द करें?", mute: "म्यूट", unmute: "अनम्यूट", onCall: "कॉल पर" },
+      cancelAsk: "यह अपॉइंटमेंट रद्द करें?", mute: "म्यूट", unmute: "अनम्यूट", onCall: "कॉल पर",
+      yes: "हाँ", no: "नहीं, बदलना है", noSay: "नहीं, मुझे कुछ बदलना है", morning: "सुबह", evening: "शाम",
+      ynRe: /(सही है|ठीक है|कर दूँ|कर दूं|बुक करूँ|बुक करूं|क्या मैं)/ },
     "te-IN": { services: "సేవలు & ఫీజులు", doctors: "డాక్టర్లు", timings: "సమయాలు", mine: "నా అపాయింట్‌మెంట్",
       book: "బుక్", bookSvc: (n) => `నాకు ${n} బుక్ చేయాలి`, bookDoc: (d) => `${d} గారితో అపాయింట్‌మెంట్ కావాలి`,
       mineAsk: "నా అపాయింట్‌మెంట్ చూడాలి", hours: "క్లినిక్ సమయాలు", code: "బుకింగ్ కోడ్",
       addCal: "క్యాలెండర్‌లో చేర్చండి", change: "సమయం మార్చండి", cancel: "రద్దు చేయండి", copy: "కాపీ", copied: "కాపీ అయింది",
       changeSay: "ఈ అపాయింట్‌మెంట్ సమయం మార్చాలి", cancelSay: "ఈ అపాయింట్‌మెంట్ రద్దు చేయండి",
-      cancelAsk: "ఈ అపాయింట్‌మెంట్ రద్దు చేయాలా?", mute: "మ్యూట్", unmute: "అన్‌మ్యూట్", onCall: "కాల్‌లో" },
+      cancelAsk: "ఈ అపాయింట్‌మెంట్ రద్దు చేయాలా?", mute: "మ్యూట్", unmute: "అన్‌మ్యూట్", onCall: "కాల్‌లో",
+      yes: "అవును", no: "కాదు, మార్చాలి", noSay: "కాదు, నేను ఏదో మార్చాలి", morning: "ఉదయం", evening: "సాయంత్రం",
+      ynRe: /(సరేనా|సరైనదేనా|కదా|చేయమంటారా|చేయనా|బుక్ చేయాలా)/ },
   };
   const t = () => T[lang()] || T["en-IN"];
 
@@ -159,6 +165,29 @@
   }
   function niceTime(t) { const [h, m] = t.split(":").map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; }
   msgs.addEventListener("click", (e) => { const b = e.target.closest("[data-say]"); if (b) sendText(b.dataset.say); });
+
+  // ------------------------------------------------------------ quick replies under a question
+  // When the receptionist asks something with a few obvious answers, offer them as taps so the patient
+  // doesn't have to type: the doctors it named, morning/evening, or yes/no for a read-back.
+  function quickReplies(text) {
+    clearQuickReplies();
+    const last = text.split(/(?<=[.!?।])\s+/).filter(Boolean).pop() || "";
+    if (!/[?？]\s*$/.test(last)) return;
+    const L = t(), low = text.toLowerCase();
+    let opts = [];
+    const named = (cfg.doctors || []).filter(d => {
+      const n = String(d.name || "").replace(/^dr\.?\s*/i, "").toLowerCase();
+      return n && (low.includes(n) || n.split(/\s+/).some(w => w.length > 3 && low.includes(w)));
+    });
+    if (named.length >= 2) opts = named.map(d => [d.name, d.specialty || "", d.name]);
+    else if ((/morning|सुबह|ఉదయం/i.test(text)) && (/evening|शाम|సాయంత్రం/i.test(text)))
+      opts = [[L.morning, "", L.morning], [L.evening, "", L.evening]];
+    else if (L.ynRe.test(last)) opts = [[L.yes, "", L.yes], [L.no, "", L.noSay]];
+    if (!opts.length) return;
+    extra(opts.map(([label, sub, say]) => `<button class="slot" type="button" data-say="${esc(say)}">${esc(label)}` +
+      (sub ? `<span class="qr-sub">${esc(sub)}</span>` : "") + `</button>`).join(""), "quick-replies");
+  }
+  function clearQuickReplies() { msgs.querySelectorAll(".quick-replies").forEach(el => el.remove()); }
 
   // ------------------------------------------------------------ booking confirmation: code + actions
   const bookings = {};  // appointment id -> details, for "Add to calendar" and "Copy"
@@ -309,6 +338,7 @@
         const text = ev.text.slice(consumed).trim();
         if (text && !botBubble) botBubble = row("assistant", "", "partial");
         if (botBubble) setBubble(botBubble, text, ev.final);
+        if (ev.final && text) quickReplies(text);
         if (ev.final && greetedResolve) { greetedResolve(); greetedResolve = null; }
         if (ev.final) { botBubble = null; consumed = 0; }
         if (ev.final) { if (!active.length) setState(inCall && mode === "voice" ? "listening" : "idle", inCall && mode === "voice" ? "Listening…" : "Ready"); }
@@ -432,6 +462,7 @@
     text = (text || "").trim();
     if (!text) return;
     input.value = ""; autosize(); sendBtn.disabled = true;
+    clearQuickReplies();
     stopPlayback();
     try {
       if (!inCall) {

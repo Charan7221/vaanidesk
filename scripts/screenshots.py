@@ -246,7 +246,7 @@ async def shoot(state: AppState, today: date) -> None:
         await page.goto(f"{BASE}/demo")
         await page.wait_for_timeout(800)
         for msg, expect, shot in [
-                ("Book an appointment tomorrow evening", "Which doctor", None),
+                ("Book an appointment tomorrow evening", "Which doctor", "demo-choices"),
                 ("Dr. Rao at 5:20 please. I'm Sai Charan, 90000 12345. Fever and body pain.", "is requested", "demo"),
                 ("Also an OPD token today for my son Aarav, 6 years, cough", "token 4", "demo-token")]:
             await page.fill("#textInput", msg)

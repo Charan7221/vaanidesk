@@ -34,8 +34,10 @@ from .prompts import (
     ControlNoteFilter,
     filler,
     greeting_segments,
+    is_question,
     language_rule,
     outage_message,
+    split_glued,
     strip_control_notes,
     system_prompt,
 )
@@ -345,7 +347,20 @@ class CallSession:
         call_lang = self.ctx.language
         warm_tts: asyncio.Task | None = asyncio.create_task(self.d.tts.open(call_lang, self.t.sample_rate))
 
-        async def speak(sentence: str) -> None:
+        asked = False  # the reply has asked the caller something: stop there and wait for the answer
+
+        async def speak(text: str) -> None:
+            # One question, then stop. Weaker models sometimes carry on and answer for the caller
+            # ("Shall I book it? Great, it's booked. Goodbye.") — that must never reach the caller.
+            nonlocal asked
+            for piece in split_glued(text):
+                if asked:
+                    return
+                await speak_one(piece)
+                if is_question(piece):
+                    asked = True
+
+        async def speak_one(sentence: str) -> None:
             nonlocal tts, player, warm_tts
             sentence = strip_control_notes(sentence)
             if not sentence:
@@ -373,6 +388,7 @@ class CallSession:
             for _ in range(MAX_TOOL_ROUNDS):
                 text_parts: list[str] = []
                 tool_calls = []
+                round_start = len(spoken)
                 llm_round = trace.llm_start()
                 async for chunk in self.d.llm.stream(self.messages, TOOL_SCHEMAS):
                     llm_round.setdefault("first_token", trace.ms())
@@ -382,6 +398,8 @@ class CallSession:
                             await speak(sentence)
                     if chunk.tool_calls:
                         tool_calls.extend(chunk.tool_calls)
+                    if asked:
+                        break  # don't wait for (or act on) whatever the model planned after its question
                 tail = notes.flush()
                 for sentence in chunker.push(tail) if tail else []:
                     await speak(sentence)
@@ -391,6 +409,12 @@ class CallSession:
 
                 llm_round["end"] = trace.ms()
                 content = strip_control_notes("".join(text_parts)) or None
+                if asked:
+                    # Keep history true to what the caller heard, and run no tools until they answer.
+                    if tool_calls:
+                        log.info("[%s] dropped %s: asked the caller first", self.ctx.call_id, [tc.name for tc in tool_calls])
+                    tool_calls = []
+                    content = " ".join(spoken[round_start:]) or None
                 if tool_calls and not spoken and not all(tc.name in NO_FILLER_TOOLS or _missing_args(tc) for tc in tool_calls):
                     # Nothing said yet and a tool is about to run: fill the silence immediately.
                     content = filler(self.ctx.language)
@@ -405,7 +429,7 @@ class CallSession:
                 self.messages.append(assistant_msg)
                 if not tool_calls:
                     raw = "".join(text_parts)
-                    if spoken and not self.ctx.pending_action and END_CALL_TEXT.search(raw):
+                    if spoken and not asked and not self.ctx.pending_action and END_CALL_TEXT.search(raw):
                         # The model said goodbye and wrote end_call as text instead of calling it: honour it,
                         # so the caller isn't left on an open line (and doesn't get a second "goodbye").
                         log.info("[%s] end_call written as text; ending the call", self.ctx.call_id)

@@ -446,3 +446,30 @@ async def test_goodbye_with_end_call_written_as_text_ends_the_chat(db, business,
     finals = [e["text"] for e in transport.of_type("assistant") if e.get("final")]
     assert finals[-1] == "Goodbye."
     await session.close()
+
+
+async def test_reply_stops_at_its_question_and_waits(db, business, executor):
+    """Seen with gpt-oss on Cerebras: it asked, then answered for the caller and said goodbye."""
+    llm = FakeLLM([text("Just to confirm, your number is nine eight seven six five four three two zero?",
+                        "And your name is Sai Charan, correct?Shall I book it?Great, your appointment is requested. Goodbye.",
+                        '{"name":"endcall","arguments":{}}')])
+    session, transport, stt = await make_session(db, business, executor, llm)
+    await wait_for(lambda: session._response is None or session._response.done())
+    await say(stt, "sai charan and 987654320", language="en-IN")
+    await wait_for(lambda: len(llm.calls) >= 1 and session._response.done(), timeout=3)
+    finals = [e["text"] for e in transport.of_type("assistant") if e.get("final")]
+    assert finals[-1] == "Just to confirm, your number is nine eight seven six five four three two zero?"
+    assert not getattr(transport, "hung_up", False)        # still waiting for the caller's answer
+    assert session.messages[-1]["content"] == finals[-1]   # history = what the caller actually heard
+    await session.close()
+
+
+async def test_no_tool_runs_in_the_same_breath_as_a_question(db, business, executor, monday):
+    llm = FakeLLM([text("Shall I book Dr. Rao at nine?") + tool("book_appointment", patient_name="Sai",
+                   date=monday.isoformat(), time="09:00", provider_id="dr-rao")])
+    session, transport, stt = await make_session(db, business, executor, llm)
+    await wait_for(lambda: session._response is None or session._response.done())
+    await say(stt, "Dr Rao at nine please", language="en-IN")
+    await wait_for(lambda: len(llm.calls) >= 1 and session._response.done(), timeout=3)
+    assert not transport.of_type("tool")   # the booking waits for the caller's yes
+    await session.close()

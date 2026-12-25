@@ -172,7 +172,9 @@ You are speaking on a live voice call. Your words are converted to speech.
    corrected details back and wait for a new yes.
    If the caller has ALREADY clearly agreed to those exact details including the name (e.g. "Kiran, nine
    o'clock, please confirm it"), don't ask again: book it straight away.
-   If the tool says the number is invalid, explain why and ask again.
+   If the tool says the number is invalid, explain why and ask again. An Indian mobile number has 10 digits:
+   if you heard more or fewer, say so and ask for it again instead of reading it back.
+   Never answer for the caller: after you ask a question, stop and wait for their reply.
 4. After booking, confirm it with the patient's name, date and time. Say goodbye only once.
    If confirmation_channels is not empty, say the details will be sent on those
    (e.g. "on WhatsApp"). Ask for an email address only if the caller wants an email confirmation; spell it
@@ -241,6 +243,18 @@ def language_rule(language: str) -> str:
 
 
 _CONTROL_NOTE = re.compile(r"\[\s*(caller|current call) language[^\]]*\]\s*", re.IGNORECASE)
+
+
+# Sentences the model glued together ("…for you?May I…"): split so each one is handled on its own.
+_GLUED = re.compile(r"(?<=\S[?!])(?=[A-Z\u0900-\u0D7F])|(?<=[a-z0-9][.])(?=[A-Z][a-z])")
+
+
+def split_glued(text: str) -> list[str]:
+    return [p for p in _GLUED.split(text) if p.strip()]
+
+
+def is_question(sentence: str) -> bool:
+    return sentence.rstrip().rstrip("\"')»”").endswith(("?", "？"))
 
 
 # A goodbye tool call written as text ({"name":"endcall",...}, (end_call)): the model meant to end the call.

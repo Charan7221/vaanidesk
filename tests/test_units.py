@@ -206,3 +206,11 @@ def test_nested_tool_text_is_never_shown():
     assert strip_control_notes(seen) == "Goodbye."
     assert END_CALL_TEXT.search(seen) and END_CALL_TEXT.search("Bye (end_call)")
     assert not END_CALL_TEXT.search("Please call the clinic at the end of the day.")
+
+
+def test_glued_sentences_are_split():
+    from app.pipeline.prompts import is_question, split_glued
+    assert split_glued("Which time works for you?May I have your name?") == ["Which time works for you?", "May I have your name?"]
+    assert split_glued("Your slot is at 9am.Great.") == ["Your slot is at 9am.", "Great."]
+    assert split_glued("Fees are 4.50 lakh, Dr. Rao.") == ["Fees are 4.50 lakh, Dr. Rao."]
+    assert is_question("Shall I book it?") and not is_question("Booked.")
