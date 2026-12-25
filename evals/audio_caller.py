@@ -613,7 +613,10 @@ async def main() -> None:
         raise SystemExit(f"Set {', '.join(missing)} in .env to run audio evals.")
     s = s.model_copy(update={"business_config_path": s.business_config_path or str(ROOT_DIR / "config" / "business.yaml"),
                              "llm_max_retry_wait_s": 65.0, "stt_language": args.stt_language or s.stt_language})
-    caller_on = args.caller_llm if args.caller_llm != "auto" else ("cerebras" if s.cerebras_api_key else "main")
+    # auto: the caller uses whichever provider the agent DOESN'T, so the two never share one free quota
+    # (sharing Cerebras's 60k tokens/min caused 50-second stalls)
+    caller_on = args.caller_llm if args.caller_llm != "auto" else (
+        "main" if args.agent_llm == "cerebras" else "cerebras" if s.cerebras_api_key else "main")
     if "cerebras" in (caller_on, args.agent_llm) and not s.cerebras_api_key:
         raise SystemExit("Set CEREBRAS_API_KEY in .env (free at cloud.cerebras.ai) or use --caller-llm main.")
     # 0.3, not higher: a creative caller says "fifty-nine December" and fails calls for reasons that aren't the agent's
@@ -677,6 +680,15 @@ async def main() -> None:
                           "Results so far are saved.")
                 stop.set()
                 meta["incomplete"] = f"stopped by the LLM quota at {p['name']}"
+                return
+            except Exception as exc:  # e.g. Sarvam "No credits available": stop cleanly, keep what finished
+                if not stop.is_set():
+                    hint = (" Your Sarvam credits look used up: check dashboard.sarvam.ai -> Billing."
+                            if "audio" in str(exc) or "402" in str(exc) or "credit" in str(exc).lower() else "")
+                    print(f"\nStopped at '{p['name']}': {type(exc).__name__}: {str(exc)[:160]}.{hint} "
+                          "Results so far are saved.")
+                stop.set()
+                meta["incomplete"] = f"stopped at {p['name']} by {type(exc).__name__}: {str(exc)[:120]}"
                 return
             results.append(r)
             save()

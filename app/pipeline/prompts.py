@@ -242,9 +242,23 @@ def language_rule(language: str) -> str:
 _CONTROL_NOTE = re.compile(r"\[\s*(caller|current call) language[^\]]*\]\s*", re.IGNORECASE)
 
 
+# Tool calls written as text instead of sent as a tool call (seen with gpt-oss on Cerebras):
+# {"patientname": ...}, {"call":"endcall"}, (endcall), <|call|>. A voice must never read these out.
+_TOOL_TEXT = [
+    re.compile(r"\{[^{}]*\}"),                      # a whole {...} object (tool arguments)
+    re.compile(r"\{\s*\"[^{}]*$"),                     # an object cut off at the end of a sentence
+    re.compile(r"^[^{}]*\"\s*\}+"),                    # ...and the rest of one at the start of the next
+    re.compile(r"\(\s*end[_ ]?call\s*\)", re.IGNORECASE),
+    re.compile(r"<\|[^|>]*\|>"),                      # model control tokens
+]
+
+
 def strip_control_notes(text: str) -> str:
-    """Safety net: never speak an internal instruction even if the model echoes one."""
-    return _CONTROL_NOTE.sub("", text or "").strip()
+    """Safety net: never speak an internal instruction or a tool call, even if the model writes one as text."""
+    text = _CONTROL_NOTE.sub("", text or "")
+    for pattern in _TOOL_TEXT:
+        text = pattern.sub(" ", text)
+    return re.sub(r"\s{2,}", " ", text).strip()
 
 
 class ControlNoteFilter:

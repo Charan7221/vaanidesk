@@ -186,3 +186,15 @@ def test_tidy_name_keeps_one_indian_script():
     assert tidy_name("  Harsha   Vardhan ") == "Harsha Vardhan"
     assert tidy_name("राजेश गुप्ता") == "राजेश गुप्ता"  # already clean: unchanged
     assert tidy_name("Ravi రవి") == "Ravi రవి"  # Latin is left alone
+
+
+def test_tool_calls_written_as_text_are_never_spoken():
+    from app.pipeline.prompts import strip_control_notes as clean
+    assert clean('అలాగే చేయండి.{"patientname":"వెంకటరమణ","date":"2026-12-28"}') == "అలాగే చేయండి."
+    assert clean("ధన్యవాదాలు!(endcall)(endcall)") == "ధన్యవాదాలు!"
+    assert clean('Goodbye!{"callaction":"endcall"}') == "Goodbye!"
+    assert clean('क्या मैं बुक कर दूँ? {"patientname":"राजेश') == "क्या मैं बुक कर दूँ?"
+    assert clean('"reason":"fever"} Thank you.') == "Thank you."
+    assert clean("<|call|>Okay.") == "Okay."
+    assert clean("Your slot is at 9:30, {sic} fine.") == "Your slot is at 9:30, fine."
+    assert clean("Plain sentence, nothing to remove.") == "Plain sentence, nothing to remove."

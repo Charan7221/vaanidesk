@@ -293,6 +293,11 @@ TOOL_SCHEMAS: list[dict] = [
     },
 ]
 
+def _times(appt) -> dict:
+    """Machine-readable start/end (ISO 8601, UTC) so the chat page can offer "Add to calendar"."""
+    return {"starts_at": as_utc(appt.start).isoformat(), "ends_at": as_utc(appt.end).isoformat()}
+
+
 _PLACEHOLDER_NAMES = {"unknown", "caller", "patient", "customer", "user", "n/a", "na", "none", "not provided",
                       "name", "sir", "madam", "guest", "test"}
 
@@ -433,7 +438,8 @@ class ToolExecutor:
                                                      reason=args.get("reason") or existing.reason)
                 return {"booked": True, "updated": True, "appointment_id": appt_id,
                         "when": as_utc(existing.start).astimezone(self.biz.tz).strftime("%a %d %b, %I:%M %p"),
-                        "provider": self.biz.provider(provider_id).name if provider_id else None}
+                        "provider": self.biz.provider(provider_id).name if provider_id else None,
+                        **_times(existing)}
 
         # --- a second, different slot for the same patient in one call is almost always a change of
         # mind: move the first booking instead of leaving two.
@@ -468,7 +474,7 @@ class ToolExecutor:
             await self.cal.db.update_appointment(appt.id, email=email)
         appt.confirmed = False if pending else appt.confirmed
         channels = self._notify("booking", self._appt_message("booked", appt, when, provider, fee["label"]), phone, email)
-        return {"booked": True, "appointment_id": appt.id, "when": when,
+        return {"booked": True, "appointment_id": appt.id, "when": when, **_times(appt),
                 "provider": provider.name if provider else None, "fee": fee["label"],
                 "confirmation_sms": bool(channels), "confirmation_channels": channels,
                 **({"pending_confirmation": True} if pending else {})}
@@ -698,7 +704,7 @@ class ToolExecutor:
                                                           previous=self._describe(old)["when"]),
                          new.phone, old.email)
             return {"rescheduled": False, "change_requested": True, "pending_confirmation": True,
-                    "appointment_id": new.id, "current_appointment_kept": old.id, "when": when,
+                    "appointment_id": new.id, "current_appointment_kept": old.id, "when": when, **_times(new),
                     "provider": provider.name if provider else None,
                     "instruction": "Tell the caller the clinic will confirm the new time shortly and that their "
                                    "current appointment stays booked until then."}
@@ -709,7 +715,7 @@ class ToolExecutor:
         ctx.outcome = "booked"
         self._notify("reschedule", self._appt_message("moved", new, when, provider), new.phone, old.email)
         return {"rescheduled": True, "appointment_id": new.id, "previous_appointment_cancelled": old.id,
-                "when": when, "provider": provider.name if provider else None}
+                "when": when, **_times(new), "provider": provider.name if provider else None}
 
     async def find_doctor(self, ctx: ToolContext, args: dict) -> dict:
         try:

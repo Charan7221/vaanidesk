@@ -213,7 +213,11 @@ def create_app(settings: Settings | None = None, state: AppState | None = None) 
         return {"business": biz.name, "assistant": biz.assistant_name, "clinic": clinic,
                 "languages": biz.languages, "access_code_required": bool(c.settings.demo_access_code),
                 "emergency_number": biz.emergency_number,
-                "phone_number": c.settings.twilio_phone_number or None}
+                "phone_number": c.settings.twilio_phone_number or None,
+                # for the tap-able "Services & fees" / "Doctors" options and the calendar file (all public info)
+                "services": [{"name": s.name, "price": s.price} for s in biz.services],
+                "doctors": [{"id": p.id, "name": p.name, "specialty": p.specialty} for p in biz.providers],
+                "address": biz.address, "clinic_phone": biz.phone or None, "hours": biz.hours_summary()}
 
     return app
 

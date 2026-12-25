@@ -153,3 +153,32 @@ body.chat-page { height: 100dvh; display: flex; flex-direction: column; overflow
   .card, .source, .step { margin-left: 0; }
   .bubble { max-width: 86%; }
 }
+
+/* tap-able options: services & fees, doctors, quick bar */
+.svc-wrap { margin-top: 14px; }
+.svc-title { margin: 0 0 8px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.chip .price { margin-left: 6px; font-weight: 700; color: var(--accent-ink); }
+.quickbar { display: flex; gap: 6px; overflow-x: auto; margin: 6px 14px 0; padding-bottom: 2px; scrollbar-width: none; }
+.quickbar::-webkit-scrollbar { display: none; }
+.qb { flex: none; border-radius: 999px; padding: 6px 12px; font-size: 13px; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); }
+.qb:hover { border-color: var(--accent); color: var(--accent-ink); background: var(--accent-soft); }
+.opt-list { display: grid; gap: 6px; }
+.opt { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; text-align: left;
+  padding: 9px 12px; border-radius: 10px; background: var(--panel-2); border: 1px solid transparent; color: var(--text); font-size: 14px; }
+.opt:hover { border-color: var(--accent); background: var(--accent-soft); }
+.opt b { font-weight: 600; } .opt span { color: var(--muted); font-size: 13px; }
+.opt .price { color: var(--accent-ink); font-weight: 700; font-size: 14px; }
+.doc-line .slot { flex: none; }
+/* booking confirmation */
+.code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .06em; font-weight: 700; }
+.card-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.card-actions button { border-radius: 10px; padding: 7px 11px; font-size: 13px; font-weight: 600; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+.card-actions button:hover { border-color: var(--accent); color: var(--accent-ink); }
+.card-actions .primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.card-actions .primary:hover { color: #fff; filter: brightness(1.05); }
+.card-actions .danger { color: var(--bad); }
+/* voice call: timer + mute */
+.call-extra { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.call-timer { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--muted); }
+.mute-btn { border-radius: 999px; padding: 6px 14px; font-size: 13px; font-weight: 600; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); }
+.mute-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--warn) 16%, transparent); border-color: var(--warn); }

@@ -10,11 +10,35 @@
     "te-IN": ["రేపు సాయంత్రం అపాయింట్‌మెంట్ కావాలి", "ఈరోజు OPD టోకెన్ కావాలి", "షుగర్ టెస్ట్ ముందు ఏమీ తినకూడదా?"],
   };
 
-  let cfg = { assistant: "Vaani", business: "", languages: ["en-IN", "hi-IN", "te-IN"] };
+  // Words on the tap-able options, and what tapping one "says" for the caller, in the chosen language.
+  const T = {
+    "en-IN": { services: "Services & fees", doctors: "Doctors", timings: "Timings", mine: "My appointment",
+      book: "Book", bookSvc: (n) => `I'd like to book a ${n}`, bookDoc: (d) => `Book an appointment with ${d}`,
+      mineAsk: "I want to check my appointment", hours: "Opening hours", code: "Booking code",
+      addCal: "Add to calendar", change: "Change time", cancel: "Cancel", copy: "Copy", copied: "Copied",
+      changeSay: "I want to change the time of this appointment", cancelSay: "Please cancel this appointment",
+      cancelAsk: "Cancel this appointment?", mute: "Mute", unmute: "Unmute", onCall: "On call" },
+    "hi-IN": { services: "सेवाएँ और फ़ीस", doctors: "डॉक्टर", timings: "समय", mine: "मेरी अपॉइंटमेंट",
+      book: "बुक करें", bookSvc: (n) => `मुझे ${n} बुक करना है`, bookDoc: (d) => `${d} के साथ अपॉइंटमेंट चाहिए`,
+      mineAsk: "मुझे अपनी अपॉइंटमेंट देखनी है", hours: "क्लिनिक का समय", code: "बुकिंग कोड",
+      addCal: "कैलेंडर में जोड़ें", change: "समय बदलें", cancel: "रद्द करें", copy: "कॉपी", copied: "कॉपी हो गया",
+      changeSay: "मुझे इस अपॉइंटमेंट का समय बदलना है", cancelSay: "यह अपॉइंटमेंट रद्द कर दीजिए",
+      cancelAsk: "यह अपॉइंटमेंट रद्द करें?", mute: "म्यूट", unmute: "अनम्यूट", onCall: "कॉल पर" },
+    "te-IN": { services: "సేవలు & ఫీజులు", doctors: "డాక్టర్లు", timings: "సమయాలు", mine: "నా అపాయింట్‌మెంట్",
+      book: "బుక్", bookSvc: (n) => `నాకు ${n} బుక్ చేయాలి`, bookDoc: (d) => `${d} గారితో అపాయింట్‌మెంట్ కావాలి`,
+      mineAsk: "నా అపాయింట్‌మెంట్ చూడాలి", hours: "క్లినిక్ సమయాలు", code: "బుకింగ్ కోడ్",
+      addCal: "క్యాలెండర్‌లో చేర్చండి", change: "సమయం మార్చండి", cancel: "రద్దు చేయండి", copy: "కాపీ", copied: "కాపీ అయింది",
+      changeSay: "ఈ అపాయింట్‌మెంట్ సమయం మార్చాలి", cancelSay: "ఈ అపాయింట్‌మెంట్ రద్దు చేయండి",
+      cancelAsk: "ఈ అపాయింట్‌మెంట్ రద్దు చేయాలా?", mute: "మ్యూట్", unmute: "అన్‌మ్యూట్", onCall: "కాల్‌లో" },
+  };
+  const t = () => T[lang()] || T["en-IN"];
+
+  let cfg = { assistant: "Vaani", business: "", languages: ["en-IN", "hi-IN", "te-IN"], services: [], doctors: [] };
   let ws = null, mode = null, connecting = null, inCall = false, voiceReplies = true;
   let micCtx = null, micStream = null, micNode = null, playCtx = null, nextPlayTime = 0, active = [];
   let userBubble = null, botBubble = null, typingRow = null, lastRole = null, typedPending = null, greetedResolve = null;
   let consumed = 0;  // characters of the current reply already shown above an action card
+  let muted = false, callStarted = 0, callTimerId = null;
 
   const lang = () => document.querySelector('input[name="lang"]:checked').value;
   const now = () => new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -45,9 +69,36 @@
     return ch.length ? "Sending by " + ch.map(c => VIA[c] || c).join(" + ") : null;
   }
   function renderChips() {
-    $("chips").innerHTML = (CHIPS[lang()] || CHIPS["en-IN"]).map(t => `<button class="chip" type="button">${esc(t)}</button>`).join("");
+    $("chips").innerHTML = (CHIPS[lang()] || CHIPS["en-IN"]).map(x => `<button class="chip" type="button">${esc(x)}</button>`).join("");
+    const svc = cfg.services || [];
+    $("svcWrap").hidden = !svc.length;
+    $("svcTitle").textContent = t().services;
+    $("svcChips").innerHTML = svc.map(s => `<button class="chip" type="button" data-say="${esc(t().bookSvc(s.name))}">` +
+      `${esc(s.name)}${s.price ? `<span class="price">${esc(s.price)}</span>` : ""}</button>`).join("");
+    document.querySelectorAll("#quickbar .qb").forEach(b => { b.textContent = t()[b.dataset.q]; });
   }
   $("chips").onclick = (e) => { const b = e.target.closest(".chip"); if (b) sendText(b.textContent); };
+  $("svcChips").onclick = (e) => { const b = e.target.closest("[data-say]"); if (b) sendText(b.dataset.say); };
+
+  // Quick bar: answers that need no AI call (services, doctors, hours) appear instantly as tap-able cards.
+  $("quickbar").onclick = (e) => {
+    const b = e.target.closest(".qb");
+    if (!b) return;
+    const q = b.dataset.q, L = t();
+    if (q === "services" && (cfg.services || []).length) {
+      card("", "₹", esc(L.services), `<div class="opt-list">${cfg.services.map(s =>
+        `<button class="opt" type="button" data-say="${esc(L.bookSvc(s.name))}"><b>${esc(s.name)}</b><span class="price">${esc(s.price || "")}</span></button>`).join("")}</div>`);
+    } else if (q === "doctors" && (cfg.doctors || []).length) {
+      card("", "🩺", esc(L.doctors), cfg.doctors.map(d =>
+        `<div class="doc-line"><div><b>${esc(d.name)}</b><br><span>${esc(d.specialty || "")}</span></div>` +
+        `<button class="slot" type="button" data-say="${esc(L.bookDoc(d.name))}">${esc(L.book)}</button></div>`).join(""));
+    } else if (q === "timings" && cfg.hours) {
+      card("", "🕘", esc(L.hours), `<div>${cfg.hours.split(/;\s*/).map(esc).join("<br>")}</div>` +
+        (cfg.address ? `<span class="muted small">${esc(cfg.address)}</span>` : ""));
+    } else if (q === "mine") {
+      sendText(L.mineAsk);
+    }
+  };
   document.querySelectorAll('input[name="lang"]').forEach(r => r.onchange = renderChips);
 
   // ------------------------------------------------------------ state display
@@ -109,6 +160,47 @@
   function niceTime(t) { const [h, m] = t.split(":").map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; }
   msgs.addEventListener("click", (e) => { const b = e.target.closest("[data-say]"); if (b) sendText(b.dataset.say); });
 
+  // ------------------------------------------------------------ booking confirmation: code + actions
+  const bookings = {};  // appointment id -> details, for "Add to calendar" and "Copy"
+  function bookingCard(kind, icon, title, r, timeLabel) {
+    const L = t();
+    bookings[r.appointment_id] = r;
+    const code = String(r.appointment_id || "").toUpperCase();
+    const actions = `<div class="card-actions">` +
+      (r.starts_at ? `<button type="button" class="primary" data-ics="${esc(r.appointment_id)}">${esc(L.addCal)}</button>` : "") +
+      `<button type="button" data-say="${esc(L.changeSay)}">${esc(L.change)}</button>` +
+      `<button type="button" class="danger" data-cancel="1">${esc(L.cancel)}</button>` +
+      `<button type="button" data-copy="${esc(r.appointment_id)}">${esc(L.copy)}</button></div>`;
+    const details = kv([["Doctor", r.provider], [timeLabel || "When", r.when], ["Fee", r.fee], ["Confirmation", sentVia(r)]])
+      .replace("</dl>", `<dt>${esc(L.code)}</dt><dd class="code">${esc(code)}</dd></dl>`);  // one list, no gap
+    card(kind, icon, title, details + actions);
+  }
+  const icsTime = (iso) => new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const icsText = (s) => String(s || "").replace(/[\\;,]/g, (c) => "\\" + c).replace(/\n/g, "\\n");
+  function downloadIcs(r) {
+    const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//VaaniDesk//EN", "BEGIN:VEVENT",
+      `UID:${r.appointment_id}@vaanidesk`, `DTSTAMP:${icsTime(new Date().toISOString())}`,
+      `DTSTART:${icsTime(r.starts_at)}`, `DTEND:${icsTime(r.ends_at || r.starts_at)}`,
+      `SUMMARY:${icsText(`Appointment${r.provider ? " with " + r.provider : ""} · ${cfg.business}`)}`,
+      `LOCATION:${icsText(cfg.address)}`,
+      `DESCRIPTION:${icsText(`${t().code}: ${String(r.appointment_id).toUpperCase()}${cfg.clinic_phone ? "\nClinic: " + cfg.clinic_phone : ""}`)}`,
+      "END:VEVENT", "END:VCALENDAR"];
+    const url = URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/calendar" }));
+    const a = Object.assign(document.createElement("a"), { href: url, download: `appointment-${r.appointment_id}.ics` });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+  msgs.addEventListener("click", async (e) => {
+    const ics = e.target.closest("[data-ics]"), cp = e.target.closest("[data-copy]"), cx = e.target.closest("[data-cancel]");
+    if (ics && bookings[ics.dataset.ics]) downloadIcs(bookings[ics.dataset.ics]);
+    if (cx && confirm(t().cancelAsk)) sendText(t().cancelSay);
+    if (cp && bookings[cp.dataset.copy]) {
+      const r = bookings[cp.dataset.copy];
+      const text = `${cfg.business}: ${r.provider ? r.provider + ", " : ""}${r.when}. ${t().code}: ${String(r.appointment_id).toUpperCase()}`;
+      try { await navigator.clipboard.writeText(text); cp.textContent = t().copied; } catch (_) { prompt(t().copy, text); }
+    }
+  });
+
   function onTool(ev) {
     const a = ev.args || {}, r = ev.result || {};
     extra(esc(`⚙ ${ev.name}(${JSON.stringify(a)})\n→ ${JSON.stringify(r)}`), "step");
@@ -124,12 +216,12 @@
         break;
       }
       case "book_appointment":
-        if (r.booked) card(r.pending_confirmation ? "pending" : "ok", r.pending_confirmation ? "⏳" : "✓",
-          r.pending_confirmation ? "Appointment requested · the clinic will confirm" : (r.updated ? "Appointment updated" : "Appointment booked"),
-          kv([["Doctor", r.provider], ["When", r.when], ["Fee", r.fee], ["Reference", r.appointment_id], ["Confirmation", sentVia(r)]]));
+        if (r.booked) bookingCard(r.pending_confirmation ? "pending" : "ok", r.pending_confirmation ? "⏳" : "✓",
+          r.pending_confirmation ? "Appointment requested · the clinic will confirm" : (r.updated ? "Appointment updated" : "Your appointment is booked"), r);
         break;
       case "reschedule_appointment":
-        if (r.rescheduled) card("ok", "↻", "Appointment moved", kv([["Doctor", r.provider], ["New time", r.when], ["Reference", r.appointment_id]]));
+        if (r.rescheduled) bookingCard("ok", "↻", "Appointment moved", r, "New time");
+        else if (r.change_requested) bookingCard("pending", "⏳", "Change requested · your current appointment stays until the clinic confirms", r, "Requested time");
         break;
       case "cancel_appointment":
         if (r.cancelled) card("", "✕", "Appointment cancelled", kv([["Reference", r.appointment_id]]));
@@ -155,7 +247,8 @@
       case "find_doctor":
         if (r.possible_emergency) card("alert", "!", `If this is happening now, call ${cfg.emergency_number || "108"}`, `<span>Signs like ${esc(r.possible_emergency.join(", "))} need emergency care.</span>`);
         if (r.department) card("", "🩺", `${esc(r.department)}`, (r.doctors || []).map(d =>
-          `<div class="doc-line"><b>${esc(d.name)}</b><span>${esc(d.specialty)} · ${esc(d.consultation_fee)}</span></div>`).join("") +
+          `<div class="doc-line"><div><b>${esc(d.name)}</b><br><span>${esc(d.specialty)} · ${esc(d.consultation_fee)}</span></div>` +
+          `<button class="slot" type="button" data-say="${esc(t().bookDoc(d.name))}">${esc(t().book)}</button></div>`).join("") +
           (r.follow_up ? `<span class="muted small">Follow-up: ${esc(r.follow_up)}</span>` : ""));
         break;
       case "search_clinic_knowledge":
@@ -274,7 +367,8 @@
     const src = micCtx.createMediaStreamSource(micStream);
     micNode = new AudioWorkletNode(micCtx, "mic-processor");
     micNode.port.onmessage = (e) => {
-      if (ws && ws.readyState === 1) ws.send(e.data.pcm);
+      // muted: keep the stream alive with silence (speech-to-text closes an idle stream), send no voice
+      if (ws && ws.readyState === 1) ws.send(muted ? new ArrayBuffer(e.data.pcm.byteLength) : e.data.pcm);
       $("orb").style.transform = `scale(${1 + Math.min(0.22, e.data.level * 4)})`;
     };
     src.connect(micNode);
@@ -302,8 +396,17 @@
     setState("idle", was ? "Conversation ended" : "Ready to help");
     updateButtons();
   }
+  function tickTimer() {
+    const s = Math.floor((Date.now() - callStarted) / 1000);
+    $("callTimer").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }
   function updateButtons() {
     const live = inCall && mode === "voice";
+    $("callExtra").hidden = !live;
+    if (live && !callTimerId) { callStarted = Date.now(); tickTimer(); callTimerId = setInterval(tickTimer, 1000); }
+    if (!live && callTimerId) { clearInterval(callTimerId); callTimerId = null; muted = false; }
+    $("muteBtn").setAttribute("aria-pressed", String(muted));
+    $("muteBtn").textContent = muted ? t().unmute : t().mute;
     const b = $("callBtn");
     b.classList.toggle("end", live);
     b.querySelector("span").textContent = live ? "End call" : "Start voice call";
@@ -341,6 +444,7 @@
   $("composer").onsubmit = (e) => { e.preventDefault(); sendText(input.value); };
   const toggleVoice = () => (inCall && mode === "voice" ? endConversation(true) : startVoice());
   $("callBtn").onclick = toggleVoice;
+  $("muteBtn").onclick = () => { muted = !muted; updateButtons(); if (muted) setState("idle", t().mute); else setState("listening", "Listening…"); };
   $("micBtn").onclick = toggleVoice;
   $("voiceToggle").onclick = () => {
     voiceReplies = !voiceReplies;

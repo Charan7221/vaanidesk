@@ -260,3 +260,22 @@ def test_text_without_sentence_breaks_is_still_chunked():
     for text in ("A" * 1600, ("word " * 400).strip(), "# Fees\n" + "x" * 2000):
         chunks = chunk_document("x.md", text.encode())
         assert chunks and all(len(ch.text) <= MAX_CHARS for ch in chunks), [len(ch.text) for ch in chunks]
+
+
+# ================================================================== demo widget: options + confirmation card
+def test_public_config_has_services_doctors_and_hours(settings):
+    state = build(settings)
+    with TestClient(create_app(settings, state)) as c:
+        cfg = c.get("/api/public-config").json()
+    assert {"name": "General consultation", "price": "₹400"} in cfg["services"]
+    assert any(d["id"] == "dr-rao" and d["specialty"] for d in cfg["doctors"])
+    assert cfg["hours"] and "address" in cfg
+
+
+async def test_booking_result_has_times_for_add_to_calendar(executor, ctx, monday):
+    from datetime import datetime
+    r = await executor.run(ctx, "book_appointment", {"patient_name": "Ravi", "date": monday.isoformat(),
+                                                     "time": "10:00", "provider_id": "dr-rao"})
+    start, end = datetime.fromisoformat(r["starts_at"]), datetime.fromisoformat(r["ends_at"])
+    assert start.utcoffset().total_seconds() == 0 and end > start  # UTC, so any phone's calendar shows local time
+    assert start.astimezone(executor.biz.tz).strftime("%H:%M") == "10:00"

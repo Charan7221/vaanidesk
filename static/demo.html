@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>VaaniDesk · AI receptionist</title>
   <link rel="stylesheet" href="/static/style.css?v=16" />
-  <link rel="stylesheet" href="/static/chat.css?v=2" />
+  <link rel="stylesheet" href="/static/chat.css?v=3" />
 </head>
 <body class="chat-page">
 <header class="chat-top">
@@ -27,6 +27,10 @@
       <label><input type="radio" name="lang" value="en-IN" checked /><span>English</span></label>
       <label><input type="radio" name="lang" value="hi-IN" /><span>हिन्दी</span></label>
       <label><input type="radio" name="lang" value="te-IN" /><span>తెలుగు</span></label>
+    </div>
+    <div class="call-extra" id="callExtra" hidden>
+      <span class="call-timer" id="callTimer">0:00</span>
+      <button type="button" class="mute-btn" id="muteBtn" aria-pressed="false">Mute</button>
     </div>
     <button class="call-btn" id="callBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg><span>Start voice call</span></button>
     <details class="agent-more">
@@ -59,10 +63,20 @@
         <h3 id="welcomeTitle">Hi! I&rsquo;m Vaani.</h3>
         <p id="welcomeText">I can book appointments, give OPD tokens, tell you which doctor to see, and answer questions about the clinic, in English, हिन्दी or తెలుగు.</p>
         <div class="chips" id="chips"></div>
+        <div class="svc-wrap" id="svcWrap" hidden>
+          <p class="svc-title" id="svcTitle">Services &amp; fees</p>
+          <div class="chips" id="svcChips"></div>
+        </div>
       </div>
       <div id="messages" class="messages" aria-live="polite"></div>
     </div>
 
+    <div class="quickbar" id="quickbar" role="toolbar" aria-label="Quick options">
+      <button type="button" class="qb" data-q="services">Services &amp; fees</button>
+      <button type="button" class="qb" data-q="doctors">Doctors</button>
+      <button type="button" class="qb" data-q="timings">Timings</button>
+      <button type="button" class="qb" data-q="mine">My appointment</button>
+    </div>
     <form class="composer2" id="composer">
       <textarea id="textInput" rows="1" placeholder="Type a message… (or start a voice call)" autocomplete="off"></textarea>
       <button type="button" class="icon-btn mic" id="micBtn" title="Voice call"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg></button>
@@ -71,6 +85,6 @@
     <p class="fineprint">AI assistant. It never gives medical advice. In an emergency call <b id="emergency">108</b>.</p>
   </section>
 </div>
-<script src="/static/demo.js?v=10"></script>
+<script src="/static/demo.js?v=11"></script>
 </body>
 </html>
