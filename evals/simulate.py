@@ -353,9 +353,15 @@ async def main() -> None:
 
     def llm(model: str, temperature: float) -> LLMProvider:
         return PacedLLM(build_llm(s.model_copy(update={"openai_model": model or s.openai_model,
-                                                       "llm_temperature": temperature})), limiter)
+                                                       "llm_temperature": temperature}), fallback=False), limiter)
 
-    agent, caller, judge = llm("", s.llm_temperature), llm(args.caller_model, 0.8), llm(args.judge_model, 0.0)
+    agent, judge = llm("", s.llm_temperature), llm(args.judge_model, 0.0)
+    if s.cerebras_api_key and not args.caller_model:  # the caller uses Cerebras's free quota, not the agent's
+        from app.providers import build_cerebras_llm
+        caller = PacedLLM(build_cerebras_llm(s, temperature=0.8), RateLimiter(0))
+        print(f"Caller: cerebras {s.cerebras_model} (agent keeps {s.openai_model}'s quota)")
+    else:
+        caller = llm(args.caller_model, 0.8)
     kb_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
     knowledge = await build_knowledge(s, kb_dir.name)
     keys = [k.strip() for k in args.k.split(",")]

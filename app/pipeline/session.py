@@ -115,6 +115,7 @@ class CallSession:
         self.interruptions = 0
         self._resume_task: asyncio.Task | None = None
         self.closed = asyncio.Event()
+        self._redacted: dict[str, str] = {}  # caller lines that held a one-time code -> their redacted form
 
     # ------------------------------------------------------------------ lifecycle
     async def start(self) -> None:
@@ -246,6 +247,8 @@ class CallSession:
             return
         await self.t.send_event({"type": "user", "text": text, "final": True})
         stored = redact_codes(text) if self.ctx.otp else text  # a code is only expected while one is pending
+        if stored != text:  # the model needs the code to check it, but nothing written down may contain it
+            self._redacted[text] = stored
         await self.d.db.add_turn(self.ctx.call_id, "user", stored, language=self.ctx.language)
         if self._response and not self._response.done():
             self._response.cancel()
@@ -510,7 +513,8 @@ class CallSession:
         used = self.ctx.tools_used & self.TASK_TOOLS
         if not used:
             return
-        asked = [m["content"] for m in self.messages if m["role"] == "user" and m.get("content")]
+        asked = [self._redacted.get(m["content"], m["content"]) for m in self.messages
+                 if m["role"] == "user" and m.get("content")]
         await self.d.tools.add_follow_up(
             "abandoned", "Call ended before the request was completed. Caller said: " + " | ".join(asked)[-600:],
             call_id=self.ctx.call_id, phone=self.ctx.caller_phone)
@@ -541,7 +545,7 @@ class CallSession:
         convo = [m for m in self.messages[1:] if m["role"] in ("user", "assistant") and m.get("content")]
         if len(convo) < 2:
             return
-        transcript = "\n".join(f"{m['role']}: {m['content']}" for m in convo)
+        transcript = "\n".join(f"{m['role']}: {self._redacted.get(m['content'], m['content'])}" for m in convo)
         try:
             summary = await self.d.llm.complete([
                 {"role": "system", "content": "Summarise this receptionist phone call in one English sentence "

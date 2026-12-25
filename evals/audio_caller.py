@@ -20,6 +20,7 @@ the database (was the booking made, with the right name, phone and day?), and ti
     python -m evals.audio_caller --agent-voice      # also synthesise the agent's replies (real first-audio timing)
     python -m evals.audio_caller --stt-language call   # tell speech-to-text the call's language (vs auto-detect)
     python -m evals.audio_caller --parallel 3 --repeat 3   # 18 calls, 3 at a time: numbers you can trust
+    python -m evals.audio_caller --agent-llm cerebras    # is Cerebras good enough to BE the agent?
 
 Needs SARVAM_API_KEY and OPENAI_API_KEY. Costs: Sarvam STT for every second of the call, Sarvam TTS for
 caller lines (cached in evals/audio_cache/, so re-runs with the same lines are free), and LLM calls.
@@ -52,7 +53,7 @@ from app.business import Business, load_business
 from app.config import ROOT_DIR, Settings, get_settings
 from app.db import Database, as_utc
 from app.pipeline.session import CallSession, SessionDeps
-from app.providers import build_llm, build_stt, build_tts
+from app.providers import build_cerebras_llm, build_llm, build_stt, build_tts
 from app.providers.base import LLMProvider, STTProvider, TTSProvider
 from app.tools.calendar import LocalCalendar
 from app.tools.registry import ToolContext, ToolExecutor
@@ -279,7 +280,10 @@ def digits(text: str) -> str:
 
 
 def _norm(text: str) -> str:
-    return "".join(ch for ch in unicodedata.normalize("NFC", text.lower()) if ch.isalnum())
+    """Lowercase, no spaces or punctuation, but KEEP combining marks: Telugu/Hindi vowel signs are marks
+    (category M), and dropping them made కిరణ్ = కరణ్ and राम = रमा (str.isalnum() is False for marks)."""
+    return "".join(ch for ch in unicodedata.normalize("NFC", text.casefold())
+                   if unicodedata.category(ch)[0] in "LMN")
 
 
 def cer(said: str, heard: str) -> float:
@@ -530,8 +534,14 @@ def summarise(results: list[dict]) -> dict:
 
 def write_report(results: list[dict], meta: dict, path: Path) -> dict:
     summary = summarise(results)
-    out = [f"# Audio caller evals ({meta['date']})", "",
-           f"Line: **{meta['line']}**, noise: {meta['noise']}, agent model `{meta['agent_model']}`, "
+    out = [f"# Audio caller evals ({meta['date']})", ""]
+    if meta.get("incomplete"):
+        out += [f"> **INCOMPLETE:** {meta['incomplete']}. Not every persona ran: don't compare this run's "
+                "numbers with a full run.", ""]
+    out += [
+           f"Line: **{meta['line']}**, noise: {meta['noise']}, agent `{meta['agent_model']}`, "
+           f"caller `{meta.get('caller_model', meta['agent_model'])}`"
+           + (f" (backup answered {meta['backup_replies']})" if meta.get("backup_replies") else "") + ", "
            f"caller voice `{meta['voice']}`, STT `{meta['stt']}`.", "",
            "| | |", "|---|---|"]
     labels = {"pass_rate": "Calls passed", "numbers_heard_exactly": "Lines with numbers heard exactly",
@@ -581,6 +591,11 @@ async def main() -> None:
     ap.add_argument("--save-audio", action="store_true", help="write evals/audio_runs/<persona>/*.wav")
     ap.add_argument("--stt-language", choices=["auto", "call"], default=None,
                     help="speech-to-text language mode (default: STT_LANGUAGE from .env). Compare both!")
+    ap.add_argument("--caller-llm", choices=["auto", "main", "cerebras"], default="auto",
+                    help="who plays the caller (auto: Cerebras if CEREBRAS_API_KEY is set, so the agent keeps Gemini's quota)")
+    ap.add_argument("--agent-llm", choices=["main", "main+backup", "cerebras"], default="main",
+                    help="the agent under test: main = OPENAI_MODEL only (honest numbers), main+backup = as in "
+                         "production with the Cerebras backup, cerebras = try Cerebras as the agent")
     ap.add_argument("--tag", default="", help="name this run: writes audio_report-<tag>.md, to compare runs side by side")
     ap.add_argument("--parallel", type=int, default=1,
                     help="calls at the same time (e.g. 3: a full run in a third of the time; needs a paid LLM key)")
@@ -598,14 +613,23 @@ async def main() -> None:
         raise SystemExit(f"Set {', '.join(missing)} in .env to run audio evals.")
     s = s.model_copy(update={"business_config_path": s.business_config_path or str(ROOT_DIR / "config" / "business.yaml"),
                              "llm_max_retry_wait_s": 65.0, "stt_language": args.stt_language or s.stt_language})
-    rpm = args.rpm if args.rpm is not None else (12 if "generativelanguage" in s.openai_base_url else 0)
-    caller_llm = PacedLLM(build_llm(s.model_copy(update={"openai_model": args.caller_model or s.openai_model,
-                                                         "llm_temperature": 0.3})), RateLimiter(rpm))
+    caller_on = args.caller_llm if args.caller_llm != "auto" else ("cerebras" if s.cerebras_api_key else "main")
+    if "cerebras" in (caller_on, args.agent_llm) and not s.cerebras_api_key:
+        raise SystemExit("Set CEREBRAS_API_KEY in .env (free at cloud.cerebras.ai) or use --caller-llm main.")
     # 0.3, not higher: a creative caller says "fifty-nine December" and fails calls for reasons that aren't the agent's
+    if caller_on == "cerebras":  # its own free quota: the agent keeps all of Gemini's
+        caller_llm: LLMProvider = PacedLLM(build_cerebras_llm(s, temperature=0.3), RateLimiter(args.rpm or 0))
+    else:
+        rpm = args.rpm if args.rpm is not None else (12 if "generativelanguage" in s.openai_base_url else 0)
+        caller_llm = PacedLLM(build_llm(s.model_copy(update={"openai_model": args.caller_model or s.openai_model,
+                                                             "llm_temperature": 0.3}), fallback=False),
+                              RateLimiter(rpm))
+    agent_llm = {"main": lambda: build_llm(s, fallback=False), "main+backup": lambda: build_llm(s),
+                 "cerebras": lambda: build_cerebras_llm(s)}[args.agent_llm]()
     voice_tts = build_tts(s.model_copy(update={"sarvam_tts_speaker": args.voice, "tts_mode": "rest",
                                                "sarvam_tts_pace": 1.0}))
     kb_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-    rig = Rig(settings=s, stt=build_stt(s), agent_llm=build_llm(s), caller_llm=caller_llm,
+    rig = Rig(settings=s, stt=build_stt(s), agent_llm=agent_llm, caller_llm=caller_llm,
               voice=CallerVoice(voice_tts, f"{s.sarvam_tts_model}:{args.voice}"),
               agent_tts=build_tts(s) if args.agent_voice else None,
               knowledge=await build_knowledge(s, kb_dir.name), line=args.line, noise_db=args.noise,
@@ -615,7 +639,10 @@ async def main() -> None:
     personas = [p for p in yaml.safe_load(open(args.personas, encoding="utf-8")) if any(k in p["name"] for k in keys)]
     meta = {"date": date.today().isoformat(), "line": args.line, "agent_voice": args.agent_voice,
             "noise": "off" if args.noise is None else f"{args.noise:g} dB" + (f" ({args.noise_file})" if args.noise_file else ""),
-            "agent_model": s.openai_model, "voice": args.voice,
+            "agent_model": {"main": s.openai_model, "main+backup": f"{s.openai_model} + backup {s.cerebras_model}",
+                            "cerebras": f"cerebras {s.cerebras_model}"}[args.agent_llm],
+            "caller_model": f"cerebras {s.cerebras_model}" if caller_on == "cerebras" else s.openai_model,
+            "voice": args.voice,
             "stt": f"{s.stt_provider} {s.sarvam_stt_model}, language {s.stt_language}"}
     print(f"Calling with {len(personas)} persona(s) x {args.repeat} over a {args.line} line, {args.parallel} at a time "
           "(real time: each call takes 1-2 minutes)...")
@@ -649,6 +676,7 @@ async def main() -> None:
                     print(f"\nStopped at '{p['name']}': the LLM rate limit / quota is used up ({str(exc)[:120]}). "
                           "Results so far are saved.")
                 stop.set()
+                meta["incomplete"] = f"stopped by the LLM quota at {p['name']}"
                 return
             results.append(r)
             save()
@@ -659,6 +687,9 @@ async def main() -> None:
                   + (f"\n       {'; '.join(bad)[:300]}" if bad else ""), flush=True)
 
     await asyncio.gather(*(one(p) for p in personas for _ in range(max(1, args.repeat))))
+    if used := getattr(agent_llm, "used", None):  # main+backup: how often the backup had to answer
+        meta["backup_replies"] = f"{used['backup']} of {used['primary'] + used['backup']}"
+        print(f"Backup LLM answered {meta['backup_replies']} agent requests")
     if results:
         print("\n" + json.dumps(save(), indent=2, ensure_ascii=False))
         print(f"Report: {report}")

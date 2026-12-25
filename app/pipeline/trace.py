@@ -57,7 +57,8 @@ def stages(timing: dict) -> dict[str, int]:
 def percentiles(values: list[float]) -> dict[str, int | None]:
     if not values:
         return {"p50": None, "p90": None}
-    p90 = statistics.quantiles(values, n=10)[-1] if len(values) >= 2 else values[0]
+    # "inclusive": p90 stays within what was observed (the default method extrapolated past the maximum)
+    p90 = statistics.quantiles(values, n=10, method="inclusive")[-1] if len(values) >= 2 else values[0]
     return {"p50": round(statistics.median(values)), "p90": round(p90)}
 
 

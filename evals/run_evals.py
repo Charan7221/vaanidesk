@@ -241,7 +241,7 @@ async def main() -> None:
     settings = settings.model_copy(update={"business_config_path": settings.business_config_path
                                            or str(ROOT_DIR / "config" / "business.yaml")})
     # Evals are not a live call, so it's fine to wait out rate limits (free tiers: ~15 requests/min).
-    llm = build_llm(settings.model_copy(update={"llm_max_retry_wait_s": 65.0}))
+    llm = build_llm(settings.model_copy(update={"llm_max_retry_wait_s": 65.0}), fallback=False)
     pause = args.pause if args.pause is not None else (25.0 if "generativelanguage" in settings.openai_base_url else 0.0)
     scenarios = [s for s in yaml.safe_load(open(args.scenarios, encoding="utf-8")) if args.k in s["name"]]
     kb_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)

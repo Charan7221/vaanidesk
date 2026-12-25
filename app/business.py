@@ -59,7 +59,7 @@ class OPDConfig(BaseModel):
     """Walk-in OPD (outpatient) token queue. Each opening window of a day is one OPD session."""
 
     enabled: bool = False
-    avg_consult_minutes: int = 10  # used to estimate waiting time
+    avg_consult_minutes: int = Field(default=10, ge=1, le=240)  # used to estimate waiting time
     max_tokens_per_session: int = 40  # per doctor
     stop_before_end_minutes: int = 30  # no new tokens this close to the end of a session
     advance_days: int = 2  # tokens can be taken for today and up to this many days ahead
@@ -84,6 +84,16 @@ class Business(BaseModel):
     name: str
     assistant_name: str = "Vaani"
     timezone: str = "Asia/Kolkata"
+
+    @field_validator("timezone")
+    @classmethod
+    def _valid_timezone(cls, v: str) -> str:
+        """Reject a typo at load time, not as a crash on the first call."""
+        try:
+            ZoneInfo(v)
+        except Exception:
+            raise ValueError(f"unknown time zone {v!r} (e.g. Asia/Kolkata)") from None
+        return v
     address: str = ""
     phone: str = ""
     languages: list[str] = Field(default_factory=lambda: ["en-IN"])

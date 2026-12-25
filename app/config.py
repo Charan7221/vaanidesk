@@ -53,6 +53,15 @@ class Settings(BaseSettings):
     embedding_model: str = "auto"
     rag_top_k: int = 3
 
+    # Optional second LLM provider (free tier: 30 requests/min, 1M tokens/day). Used by evals for now.
+    cerebras_api_key: str = ""
+    cerebras_base_url: str = "https://api.cerebras.ai/v1"
+    cerebras_model: str = "gpt-oss-120b"
+    # "cerebras": if the main LLM is rate-limited or down, that reply goes to Cerebras (needs CEREBRAS_API_KEY).
+    # "off": no backup. Default "auto" = cerebras when a key is set. Call content then reaches a second
+    # provider: for real patients, check that provider's data terms first.
+    llm_fallback: str = "auto"
+
     # --- Speech-to-text ---
     stt_provider: str = "sarvam"  # "sarvam" (auto-detects en/hi/te) or "deepgram"
     # "call" (default): listen for the call's language only. Audio evals over a phone line: Telugu errors
@@ -154,6 +163,9 @@ class Settings(BaseSettings):
     def config_warnings(self) -> list[str]:
         """Settings that are present but very likely wrong (shown at startup, in /health and check_setup)."""
         out = []
+        if self.cerebras_api_key and (self.llm_fallback or "auto").lower() in ("auto", "cerebras") and self.is_production:
+            out.append("LLM_FALLBACK is on: when the main LLM is rate-limited, call content goes to Cerebras. "
+                       "Check their data terms before real patient calls, or set LLM_FALLBACK=off.")
         key, base = self.openai_api_key, self.openai_base_url
         if key and not base and not key.startswith("sk-"):
             out.append("OPENAI_API_KEY is not an OpenAI key (OpenAI keys start with 'sk-') but OPENAI_BASE_URL "

@@ -169,3 +169,94 @@ async def test_simultaneous_token_requests_respect_capacity(executor, business, 
     issued = [r for r in results if isinstance(r, tuple) and r[1]]
     assert len(issued) == 3
     assert sorted(t.number for t, _ in issued) == [1, 2, 3]
+
+
+# ================================================================== second review (December 2026)
+def test_repeated_decision_is_rejected_and_keeps_the_new_booking(settings):
+    """Approve, then a second receptionist rejects: used to cancel the new time after the old was released."""
+    state = build(settings)
+    day = next_weekday(state.business, 0)
+    with TestClient(create_app(settings, state)) as c:
+        ctx = ToolContext(call_id="c1", channel="phone", caller_phone=PHONE)
+        first = c.portal.call(state.tools.run, ctx, "book_appointment", {
+            "patient_name": "Sita", "date": day.isoformat(), "time": "10:00", "provider_id": "dr-rao"})
+        state.business.pilot_mode = True
+        moved = c.portal.call(state.tools.run, ctx, "reschedule_appointment", {
+            "appointment_id": first["appointment_id"], "date": day.isoformat(), "time": "11:00"})
+        url = f"/api/pending/appointment/{moved['appointment_id']}"
+        assert c.post(url, auth=AUTH, json={"approve": True}).status_code == 200
+        second = c.post(url, auth=AUTH, json={"approve": False})
+        assert second.status_code == 409
+        assert c.post(url, auth=AUTH, json={"approve": True}).status_code == 409  # double click
+        new = c.portal.call(state.db.get_appointment, moved["appointment_id"])
+        assert new.status == "booked" and new.confirmed is True  # the patient still has an appointment
+
+
+def test_pending_token_is_not_called_in_and_shows_tentative(settings):
+    state = build(settings)
+    state.business.pilot_mode = True
+    day = next_weekday(state.business, 0)
+    with TestClient(create_app(settings, state)) as c:
+        ctx = ToolContext(call_id="c1", channel="phone", caller_phone=PHONE)
+        appt = c.portal.call(state.tools.run, ctx, "book_appointment", {
+            "patient_name": "Sita", "date": day.isoformat(), "time": "10:00", "provider_id": "dr-rao"})
+        today = state.business.now().date()
+        tday = next(today + timedelta(days=k) for k in (1, 2) if state.business.opd_sessions(today + timedelta(days=k)))
+        token, _ = c.portal.call(lambda: state.tools.opd.issue(
+            provider_id="dr-lakshmi", day=tday, patient_name="Aarav", phone=PHONE, confirmed=False))
+        nxt = c.portal.call(state.tools.opd.call_next, tday, "dr-lakshmi", token.session)
+        assert nxt["now_serving"] is None  # the only waiting token isn't approved yet
+        r = c.post(f"/api/opd/tokens/{token.id}/status", auth=AUTH, json={"status": "in_consultation"})
+        assert r.status_code == 409
+        from app.api.calendar import feed_token
+        ics = c.get(f"/calendar/{feed_token(settings)}.ics").text
+        assert "STATUS:TENTATIVE" in ics and appt["pending_confirmation"]
+
+
+async def test_one_time_code_stays_out_of_follow_ups_and_summaries(db, business, executor):
+    from .fakes import FakeTTS
+    from .test_session import make_session, say, wait_for
+
+    session, _, stt = await make_session(db, business, executor, FakeLLM(), FakeTTS())
+    session.ctx.otp = {"phone": PHONE, "digest": "x", "expires": 1e18, "tries": 0}
+    await say(stt, "my code is 456789")
+    await wait_for(lambda: any(m["role"] == "user" for m in session.messages))
+    assert any("456789" in (m.get("content") or "") for m in session.messages)  # the model still sees it
+    session.ctx.tools_used = {"find_appointments"}
+    await session._record_unfinished()
+    reasons = " ".join(f.reason for f in await db.follow_ups("open"))
+    assert "456789" not in reasons and "[code]" in reasons
+    captured = []
+
+    async def fake_complete(messages):
+        captured.append(messages)
+        return "summary"
+    session.d.llm.complete = fake_complete
+    await session._summarise()
+    assert captured and "456789" not in str(captured)
+    await session.close()
+
+
+def test_indian_vowel_signs_count_in_name_checks():
+    from evals.audio_caller import _norm, cer
+    assert _norm("కిరణ్") != _norm("కరణ్") and cer("కిరణ్", "కరణ్") > 0
+    assert _norm("राम") != _norm("रमा") and cer("राम", "रमा") > 0
+    assert _norm("వెంకట రమణ") == _norm("వెంకటరమణ")  # spaces still ignored
+
+
+def test_invalid_timezone_and_consult_time_are_rejected(business):
+    for bad in ({"timezone": "Mars/Base"}, {"opd": {**business.opd.model_dump(), "avg_consult_minutes": 0}}):
+        with pytest.raises(ValidationError):
+            Business.model_validate({**business.model_dump(mode="json"), **bad})
+
+
+def test_p90_stays_within_observed_values():
+    from app.pipeline.trace import percentiles
+    assert percentiles([100, 200]) == {"p50": 150, "p90": 190}
+
+
+def test_text_without_sentence_breaks_is_still_chunked():
+    from app.knowledge.documents import MAX_CHARS, chunk_document
+    for text in ("A" * 1600, ("word " * 400).strip(), "# Fees\n" + "x" * 2000):
+        chunks = chunk_document("x.md", text.encode())
+        assert chunks and all(len(ch.text) <= MAX_CHARS for ch in chunks), [len(ch.text) for ch in chunks]

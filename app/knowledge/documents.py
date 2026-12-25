@@ -35,6 +35,27 @@ def content_hash(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()[:16]
 
 
+def _hard_split(text: str, max_chars: int) -> list[str]:
+    """Last resort for text without sentence breaks: split on spaces, and cut words longer than max_chars."""
+    if len(text) <= max_chars:
+        return [text]
+    out, buf = [], ""
+    for word in text.split():
+        while len(word) > max_chars:
+            if buf:
+                out.append(buf)
+                buf = ""
+            out.append(word[:max_chars])
+            word = word[max_chars:]
+        if buf and len(buf) + len(word) + 1 > max_chars:
+            out.append(buf)
+            buf = ""
+        buf = f"{buf} {word}".strip()
+    if buf:
+        out.append(buf)
+    return out
+
+
 def _split_long(text: str, max_chars: int) -> list[str]:
     """Split on paragraphs / list items, then sentences, keeping pieces under max_chars."""
     parts, buf = [], ""
@@ -43,10 +64,11 @@ def _split_long(text: str, max_chars: int) -> list[str]:
         unit = unit.strip()
         if len(unit) > max_chars:  # a very long paragraph: fall back to sentences
             for sent in re.split(r"(?<=[.!?।])\s+", unit):
-                if len(buf) + len(sent) + 1 > max_chars and buf:
-                    parts.append(buf)
-                    buf = ""
-                buf = f"{buf} {sent}".strip()
+                for piece in _hard_split(sent, max_chars):  # a "sentence" with no full stops (OCR, tables)
+                    if len(buf) + len(piece) + 1 > max_chars and buf:
+                        parts.append(buf)
+                        buf = ""
+                    buf = f"{buf} {piece}".strip()
             continue
         if len(buf) + len(unit) + 1 > max_chars and buf:
             parts.append(buf)

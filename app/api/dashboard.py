@@ -232,7 +232,8 @@ async def decide(kind: str, item_id: str, body: DecisionIn, request: Request) ->
         appt = await state.db.get_appointment(item_id)
         if not appt or appt.status != "booked":
             raise HTTPException(404, "appointment not found")
-        await state.db.update_appointment(item_id, confirmed=body.approve)
+        if not await state.db.decide_pending(Appointment, item_id, body.approve):
+            raise HTTPException(409, "This booking was already approved or rejected. Refresh the page.")
         old = await state.db.get_appointment(appt.replaces_id) if appt.replaces_id else None
         old = old if old and old.status == "booked" else None
         if body.approve and old:  # a reschedule: the new time is confirmed, so release the old one
@@ -247,9 +248,11 @@ async def decide(kind: str, item_id: str, body: DecisionIn, request: Request) ->
             what = (f"appointment change to {as_utc(appt.start).astimezone(biz.tz).strftime(fmt)}" if body.approve
                     else f"appointment change (your appointment on {was} is still booked)")
     elif kind == "token":
-        token = await state.tools.opd.set_confirmed(item_id, body.approve)
-        if not token:
+        if not await state.tools.opd.get(item_id):
             raise HTTPException(404, "token not found")
+        if not await state.db.decide_pending(OpdToken, item_id, body.approve):
+            raise HTTPException(409, "This token was already approved or rejected. Refresh the page.")
+        token = await state.tools.opd.set_confirmed(item_id, body.approve)
         name, phone, email = token.patient_name, token.phone, token.email
         what = f"OPD token {token.number} on {token.day}"
     else:

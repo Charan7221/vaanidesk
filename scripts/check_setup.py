@@ -1,6 +1,7 @@
 """Check that your API keys and providers work, one by one.
 
     python -m scripts.check_setup
+    python -m scripts.check_setup --cerebras   # only the second LLM provider (free)
 
 Tests: LLM (with tool calling) -> Sarvam TTS (stream + REST) -> Sarvam/Deepgram STT
 (feeds the generated speech back into speech-to-text). Prints PASS/FAIL with hints.
@@ -24,7 +25,7 @@ def report(name: str, ok: bool, detail: str) -> None:
 
 
 async def check_llm(s) -> None:
-    llm = build_llm(s)
+    llm = build_llm(s, fallback=False)  # test the main model itself, not the backup
     t0 = time.perf_counter()
     text, tools = [], []
     try:
@@ -141,6 +142,54 @@ async def check_google_calendar(s) -> None:
         print("            and enable the Google Calendar API in your Google Cloud project.")
 
 
+CEREBRAS_PREFERRED = ["gpt-oss-120b", "qwen-3.8-27b", "qwen-3-235b-a22b-instruct-2507", "llama3.3-70b"]
+
+
+async def check_cerebras(s) -> None:
+    """Second LLM provider: is the key valid, which models can it use, and do they call tools in English and Telugu?"""
+    if not s.cerebras_api_key:
+        print("[SKIP] Cerebras                (CEREBRAS_API_KEY not set)")
+        return
+    import httpx
+
+    from app.providers.llm_openai import OpenAILLM
+
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            r = await client.get(f"{s.cerebras_base_url}/models",
+                                 headers={"Authorization": f"Bearer {s.cerebras_api_key}"})
+        if r.status_code != 200:
+            report("Cerebras key", False, f"HTTP {r.status_code}: {r.text[:200]}")
+            print("      hint: re-copy the key from cloud.cerebras.ai -> API Keys into CEREBRAS_API_KEY")
+            return
+        models = [m["id"] for m in r.json().get("data", [])]
+        report("Cerebras key", True, f"{len(models)} models: {', '.join(models)}")
+    except Exception as exc:
+        report("Cerebras key", False, f"{type(exc).__name__}: {str(exc)[:200]}")
+        return
+    asks = {"English": "Do you have any slots with Dr. Rao on 2026-12-14 in the evening?",
+            "Telugu": "డిసెంబర్ 14 సాయంత్రం డాక్టర్ రావు గారి దగ్గర అపాయింట్‌మెంట్ ఖాళీ ఉందా?"}
+    for model in [m for m in CEREBRAS_PREFERRED if m in models][:2]:
+        llm = OpenAILLM(s.cerebras_api_key, model, 0.3, base_url=s.cerebras_base_url, max_retry_wait_s=10)
+        for lang, ask in asks.items():
+            t0 = time.perf_counter()
+            text, tools = [], []
+            try:
+                async for c in llm.stream([
+                    {"role": "system", "content": "You are a clinic receptionist. Use tools to check availability. "
+                                                  "Doctor ids: dr-rao (Dr. Srinivasa Rao)."},
+                    {"role": "user", "content": ask}], TOOL_SCHEMAS):
+                    text.append(c.text)
+                    tools += c.tool_calls
+                ms = round((time.perf_counter() - t0) * 1000)
+                ok = bool(tools)
+                detail = (f"called {tools[0].name}({tools[0].arguments}) in {ms} ms" if ok
+                          else f"no tool call ({ms} ms): {''.join(text)[:80]!r}")
+                report(f"Cerebras {model[:14]} {lang[:2]}", ok, detail)
+            except Exception as exc:
+                report(f"Cerebras {model[:14]} {lang[:2]}", False, f"{type(exc).__name__}: {str(exc)[:200]}")
+
+
 async def main() -> None:
     s = get_settings()
     print(f"Config: LLM={s.openai_model} @ {s.openai_base_url or 'OpenAI'} | STT={s.stt_provider} | "
@@ -149,6 +198,9 @@ async def main() -> None:
         print(f"  WARNING  {w}")
     if "--google" in sys.argv:  # only test the calendar
         await check_google_calendar(s)
+        return
+    if "--cerebras" in sys.argv:  # only test the second LLM provider (free, no Sarvam/Gemini usage)
+        await check_cerebras(s)
         return
     if s.missing_keys():
         print("Missing keys in .env:", ", ".join(s.missing_keys()))
@@ -163,6 +215,7 @@ async def main() -> None:
     else:
         print("[SKIP] STT                     (needs TTS audio to test with)")
     await check_google_calendar(s)
+    await check_cerebras(s)
 
 
 if __name__ == "__main__":

@@ -215,7 +215,7 @@ async def ics_feed(token: str, request: Request) -> Response:
                   f"DTSTART:{_ics_dt(a.start)}", f"DTEND:{_ics_dt(a.end)}",
                   f"SUMMARY:{_ics_escape(a.patient_name + (' — ' + p.name if p else ''))}",
                   f"DESCRIPTION:{_ics_escape(desc)}",
-                  f"STATUS:{'CANCELLED' if a.status == 'cancelled' else 'CONFIRMED'}", "END:VEVENT"]
+                  f"STATUS:{'CANCELLED' if a.status == 'cancelled' else 'TENTATIVE' if a.confirmed is False else 'CONFIRMED'}", "END:VEVENT"]
     lines.append("END:VCALENDAR")
     body = "\r\n".join(_fold(line) for line in lines) + "\r\n"
     return Response(body, media_type="text/calendar; charset=utf-8",

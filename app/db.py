@@ -485,6 +485,22 @@ class Database:
         async with self.session() as s:
             return await s.get(Appointment, appt_id)
 
+    async def decide_pending(self, model, item_id: str, approve: bool) -> bool:
+        """Pilot mode: record a staff decision only if the item is STILL pending (confirmed = False).
+
+        One conditional UPDATE, so two receptionists deciding at the same moment (or one clicking twice)
+        can't both win: the second gets False. Without this, "approve" then "reject" cancelled a reschedule's
+        new time after its old one had already been released, and the patient lost both.
+        """
+        from sqlalchemy import update
+
+        stmt = (update(model).where(model.id == item_id, model.clinic_id == current_clinic.get(),
+                                    model.confirmed.is_(False)).values(confirmed=approve))
+        async with self.session() as s:
+            result = await s.execute(stmt)
+            await s.commit()
+        return result.rowcount == 1
+
     async def update_appointment(self, appt_id: str, **fields) -> None:
         async with self.session() as s:
             appt = await s.get(Appointment, appt_id)

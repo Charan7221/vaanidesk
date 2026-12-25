@@ -156,7 +156,10 @@ class StatusIn(BaseModel):
 async def token_status(token_id: str, body: StatusIn, request: Request) -> dict:
     if body.status not in STATUSES:
         raise HTTPException(422, f"status must be one of {', '.join(STATUSES)}")
-    token = await _state(request).tools.opd.set_token_status(token_id, body.status)
+    try:
+        token = await _state(request).tools.opd.set_token_status(token_id, body.status)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
     if not token:
         raise HTTPException(404, "token not found")
     await audit(request, "opd.token_status", f"token {token.number}", status=token.status)

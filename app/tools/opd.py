@@ -318,7 +318,8 @@ class OpdDesk:
             for t in queue:
                 if t.status == "in_consultation":
                     t.status, t.done_at, finished = "done", utcnow(), t.number
-            nxt = next((t for t in queue if t.status == "waiting"), None)
+            # Pilot mode: a token staff haven't approved yet is not called in.
+            nxt = next((t for t in queue if t.status == "waiting" and t.confirmed is not False), None)
             if nxt:
                 nxt.status, nxt.called_at = "in_consultation", utcnow()
             await s.commit()
@@ -333,6 +334,8 @@ class OpdDesk:
             token = await s.get(OpdToken, token_id)
             if not token:
                 return None
+            if status == "in_consultation" and token.confirmed is False:
+                raise ValueError("this token is waiting for approval: approve it first")
             if status == "in_consultation":  # only one patient with the doctor at a time
                 others = (await s.execute(select(OpdToken).where(
                     OpdToken.day == token.day, OpdToken.provider_id == token.provider_id,
