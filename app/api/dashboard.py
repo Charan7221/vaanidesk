@@ -14,7 +14,7 @@ from ..messaging import Message, valid_email
 from ..phone import validate_phone
 from ..pipeline.trace import breakdown
 from ..security import require_admin
-from ..timefmt import day_name, friendly
+from ..timefmt import day_name, friendly, slot
 
 router = APIRouter(prefix="/api", tags=["dashboard"], dependencies=[Depends(require_admin)])
 
@@ -254,11 +254,10 @@ async def decide(kind: str, item_id: str, body: DecisionIn, request: Request) ->
         if not body.approve:
             await state.calendar.cancel(item_id)
         name, phone, email = appt.patient_name, appt.phone, appt.email
-        fmt = "%a %d %b, %I:%M %p"
-        what = f"appointment on {as_utc(appt.start).astimezone(biz.tz).strftime(fmt)}"
+        what = f"appointment on {slot(as_utc(appt.start).astimezone(biz.tz))}"
         if old:
-            was = as_utc(old.start).astimezone(biz.tz).strftime(fmt)
-            what = (f"appointment change to {as_utc(appt.start).astimezone(biz.tz).strftime(fmt)}" if body.approve
+            was = slot(as_utc(old.start).astimezone(biz.tz))
+            what = (f"appointment change to {slot(as_utc(appt.start).astimezone(biz.tz))}" if body.approve
                     else f"appointment change (your appointment on {was} is still booked)")
     elif kind == "token":
         if not await state.tools.opd.get(item_id):
@@ -289,7 +288,7 @@ async def message_log(request: Request, limit: int = 50) -> dict:
     tz = state.business.tz
     rows = await state.db.messages(min(max(limit, 1), 200))
     return {"channels": state.notifier.status(), "messages": [{
-        "at": as_utc(m.at).astimezone(tz).strftime("%d %b, %I:%M %p"), "kind": m.kind, "channel": m.channel,
+        "at": as_utc(m.at).astimezone(tz).isoformat(), "kind": m.kind, "channel": m.channel,
         "to": m.to, "status": m.status, "error": m.error, "preview": m.preview} for m in rows]}
 
 

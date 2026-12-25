@@ -198,3 +198,11 @@ def test_tool_calls_written_as_text_are_never_spoken():
     assert clean("<|call|>Okay.") == "Okay."
     assert clean("Your slot is at 9:30, {sic} fine.") == "Your slot is at 9:30, fine."
     assert clean("Plain sentence, nothing to remove.") == "Plain sentence, nothing to remove."
+
+
+def test_nested_tool_text_is_never_shown():
+    from app.pipeline.prompts import END_CALL_TEXT, strip_control_notes
+    seen = 'Goodbye.{"name":"endcall","arguments":{}}'   # gpt-oss on Cerebras, Dec 2026
+    assert strip_control_notes(seen) == "Goodbye."
+    assert END_CALL_TEXT.search(seen) and END_CALL_TEXT.search("Bye (end_call)")
+    assert not END_CALL_TEXT.search("Please call the clinic at the end of the day.")

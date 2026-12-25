@@ -396,3 +396,53 @@ async def test_website_chat_greets_in_one_language(db, business, executor):
     assert [s.language for s in tts.streams] == ["en-IN"]
     assert "नमस्ते" not in transport.of_type("assistant")[0]["text"]
     await session.close()
+
+
+class _VoiceClosedTTS(FakeTTS):
+    """Like Sarvam out of credits: the connection opens, then every send fails."""
+
+    async def open(self, language, sample_rate):
+        s = await super().open(language, sample_rate)
+
+        async def closed(_text):
+            raise ConnectionError("received 1000 (OK); then sent 1000 (OK)")
+        s.send_text = closed
+        return s
+
+
+class _VoiceDownTTS(FakeTTS):
+    async def open(self, language, sample_rate):
+        raise ConnectionError("Credits exhausted")
+
+
+async def _reply_survives(db, business, executor, tts):
+    llm = FakeLLM([text("Dr. Rao is free at five. ", "Shall I book it?")])
+    session, transport, stt = await make_session(db, business, executor, llm, tts=tts)
+    await wait_for(lambda: session._response is None or session._response.done())
+    await say(stt, "Is Dr Rao free tomorrow evening", language="en-IN")
+    await wait_for(lambda: len(llm.calls) >= 1 and session._response.done(), timeout=3)
+    finals = [e["text"] for e in transport.of_type("assistant") if e.get("final")]
+    assert finals[-1] == "Dr. Rao is free at five. Shall I book it?"
+    assert not transport.of_type("error")
+    assert not [f for f in await db.follow_ups() if f.kind == "outage"]  # no false alarm for staff
+    await session.close()
+
+
+async def test_reply_still_arrives_as_text_when_voice_closes_mid_reply(db, business, executor):
+    await _reply_survives(db, business, executor, _VoiceClosedTTS())
+
+
+async def test_reply_still_arrives_as_text_when_voice_service_is_down(db, business, executor):
+    await _reply_survives(db, business, executor, _VoiceDownTTS())
+
+
+async def test_goodbye_with_end_call_written_as_text_ends_the_chat(db, business, executor):
+    llm = FakeLLM([text("Goodbye.", '{"name":"endcall","arguments":{}}')])
+    session, transport, stt = await make_session(db, business, executor, llm)
+    await wait_for(lambda: session._response is None or session._response.done())
+    await say(stt, "Thanks that is all", language="en-IN")
+    await wait_for(lambda: getattr(transport, "hung_up", False), timeout=3)
+    assert transport.hung_up
+    finals = [e["text"] for e in transport.of_type("assistant") if e.get("final")]
+    assert finals[-1] == "Goodbye."
+    await session.close()

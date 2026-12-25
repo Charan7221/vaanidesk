@@ -132,7 +132,7 @@ doctor in one sentence, never a diagnosis. If the patient may be a child, ask th
 
     pilot_rule = ("The clinic confirms every booking and token itself: when a tool says pending_confirmation, "
                   "say it is requested and the clinic will confirm it shortly (by message only if confirmation_channels is not "
-                  "empty, otherwise the clinic will call). Don't say it is confirmed.\n"
+                  "empty, otherwise the clinic will call). Never say it is booked, confirmed or done: say requested.\n"
                   if biz.pilot_mode else "")
 
     return f"""You are {biz.assistant_name}, the friendly phone receptionist for {biz.name}.
@@ -243,6 +243,10 @@ def language_rule(language: str) -> str:
 _CONTROL_NOTE = re.compile(r"\[\s*(caller|current call) language[^\]]*\]\s*", re.IGNORECASE)
 
 
+# A goodbye tool call written as text ({"name":"endcall",...}, (end_call)): the model meant to end the call.
+END_CALL_TEXT = re.compile(r"[{(\"]\s*\"?(?:name\"?\s*:\s*\"?)?end[_ ]?call\b", re.IGNORECASE)
+
+
 # Tool calls written as text instead of sent as a tool call (seen with gpt-oss on Cerebras):
 # {"patientname": ...}, {"call":"endcall"}, (endcall), <|call|>. A voice must never read these out.
 _TOOL_TEXT = [
@@ -257,7 +261,10 @@ _TOOL_TEXT = [
 def strip_control_notes(text: str) -> str:
     """Safety net: never speak an internal instruction or a tool call, even if the model writes one as text."""
     text = _CONTROL_NOTE.sub("", text or "")
-    for pattern in _TOOL_TEXT:
+    obj = _TOOL_TEXT[0]
+    while obj.search(text):  # {"name":"endcall","arguments":{}}: remove inner objects, then the outer one
+        text = obj.sub(" ", text)
+    for pattern in _TOOL_TEXT[1:]:
         text = pattern.sub(" ", text)
     return re.sub(r"\s{2,}", " ", text).strip()
 

@@ -92,6 +92,8 @@ async def test_pilot_mode_bookings_wait_for_staff(executor, ctx, business, monda
     res = await executor.run(ctx, "book_appointment", {"patient_name": "Sita", "date": monday.isoformat(),
                                                        "time": "09:00", "provider_id": "dr-rao"})
     assert res["booked"] is True and res["pending_confirmation"] is True
+    assert "NOT confirmed" in res["status"] and "requested" in res["tell_caller"]  # so the model doesn't say "booked"
+    assert ", 9:00 AM" in res["when"]  # no leading zero ("09:00 AM")
     appt = await executor.cal.db.get_appointment(res["appointment_id"])
     assert appt.confirmed is False
     # the slot is held while pending

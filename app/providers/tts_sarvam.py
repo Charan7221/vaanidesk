@@ -12,6 +12,7 @@ import asyncio
 import base64
 import json
 import logging
+import time
 from collections.abc import AsyncIterator
 from urllib.parse import urlencode
 
@@ -19,13 +20,20 @@ import httpx
 from websockets.asyncio.client import connect
 
 from ..audio import resample_pcm16, strip_wav_header
-from .base import TTSProvider, TTSStream
+from .base import SilentTTS, TTSProvider, TTSStream
 
 log = logging.getLogger(__name__)
 
 SARVAM_TTS_WS = "wss://api.sarvam.ai/text-to-speech/ws"
 SARVAM_TTS_REST = "https://api.sarvam.ai/text-to-speech"
 SUPPORTED_RATES = (8000, 16000, 22050, 24000)
+# After "credits exhausted", skip voice for this long instead of failing on every reply.
+NO_CREDIT_PAUSE_S = 300
+
+
+def _is_billing_error(message: str) -> bool:
+    m = (message or "").lower()
+    return "credit" in m or "quota" in m or "payment" in m or "402" in m
 
 
 def _decode_chunk(b64: str, content_type: str, want_rate: int, got_rate: int) -> bytes:
@@ -41,8 +49,10 @@ def _decode_chunk(b64: str, content_type: str, want_rate: int, got_rate: int) ->
 
 
 class SarvamStreamTTS(TTSStream):
-    def __init__(self, ws, sample_rate: int, tts_rate: int | None = None):
+    def __init__(self, ws, sample_rate: int, tts_rate: int | None = None, on_billing_error=None):
         self._ws = ws
+        self._on_billing_error = on_billing_error
+        self._ended = False  # the server closed the connection (error, or finished)
         self._rate = sample_rate
         self._tts_rate = tts_rate or sample_rate
         self._queue: asyncio.Queue[bytes | None] = asyncio.Queue()
@@ -50,13 +60,23 @@ class SarvamStreamTTS(TTSStream):
         self._pinger = asyncio.create_task(self._ping_loop())
         self._closed = False
 
+    async def _send(self, msg: dict) -> None:
+        # Once Sarvam has closed the connection (e.g. out of credits), sending again would raise and
+        # take the whole reply down with it. Voice failing must only mean "no audio", never "no reply".
+        if self._closed or self._ended:
+            return
+        try:
+            await self._ws.send(json.dumps(msg))
+        except Exception as exc:
+            self._ended = True
+            log.debug("Sarvam TTS send skipped: %s", exc)
+
     async def send_text(self, text: str) -> None:
-        if text.strip() and not self._closed:
-            await self._ws.send(json.dumps({"type": "text", "data": {"text": text}}))
+        if text.strip():
+            await self._send({"type": "text", "data": {"text": text}})
 
     async def finish(self) -> None:
-        if not self._closed:
-            await self._ws.send(json.dumps({"type": "flush"}))
+        await self._send({"type": "flush"})
 
     async def _ping_loop(self) -> None:
         try:
@@ -78,12 +98,17 @@ class SarvamStreamTTS(TTSStream):
                 elif mtype == "event" and data.get("event_type") == "final":
                     break
                 elif mtype == "error":
-                    log.error("Sarvam TTS error: %s", data.get("message"))
+                    message = data.get("message") or ""
+                    if _is_billing_error(message) and self._on_billing_error:
+                        self._on_billing_error(message)
+                    else:
+                        log.error("Sarvam TTS error: %s", message)
                     break
         except Exception as exc:
             if not self._closed:
                 log.warning("Sarvam TTS connection ended: %s", exc)
         finally:
+            self._ended = True
             await self._queue.put(None)
 
     async def audio(self) -> AsyncIterator[bytes]:
@@ -138,6 +163,9 @@ class SarvamRestTTS(TTSStream):
                             "speech_sample_rate": rate,
                         },
                     )
+                    if resp.status_code >= 400 and _is_billing_error(f"{resp.status_code} {resp.text}"):
+                        self._p._billing_error(resp.text[:200])
+                        return
                     if resp.status_code >= 400:
                         raise RuntimeError(f"Sarvam TTS HTTP {resp.status_code}: {resp.text[:300]}")
                     for b64 in resp.json().get("audios", []):
@@ -168,8 +196,16 @@ class SarvamTTS(TTSProvider):
         self.speaker = speaker
         self.pace = pace
         self.mode = mode
+        self._paused_until = 0.0
+
+    def _billing_error(self, message: str) -> None:
+        if time.monotonic() >= self._paused_until:
+            log.error("Sarvam TTS: %s Replies will be text-only for the next %d minutes.", message, NO_CREDIT_PAUSE_S // 60)
+        self._paused_until = time.monotonic() + NO_CREDIT_PAUSE_S
 
     async def open(self, language: str, sample_rate: int) -> TTSStream:
+        if time.monotonic() < self._paused_until:
+            return SilentTTS()
         if self.mode == "rest":
             return SarvamRestTTS(self, language, sample_rate)
         rate = sample_rate if sample_rate in SUPPORTED_RATES else 16000
@@ -187,4 +223,4 @@ class SarvamTTS(TTSProvider):
                 "max_chunk_length": 150,
             },
         }))
-        return SarvamStreamTTS(ws, sample_rate, rate)
+        return SarvamStreamTTS(ws, sample_rate, rate, on_billing_error=self._billing_error)

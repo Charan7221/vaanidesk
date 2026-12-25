@@ -211,3 +211,14 @@ body.chat-page { height: 100dvh; display: flex; flex-direction: column; overflow
 }
 .composer2 textarea:focus { box-shadow: none; border: 0; }
 .composer2:focus-within { border-color: var(--accent); box-shadow: var(--focus); }
+/* "Add to calendar": Google Calendar link or an .ics file for Apple Calendar / Outlook */
+.cal-menu { position: relative; }
+.cal-menu summary { list-style: none; cursor: pointer; border-radius: 10px; padding: 7px 11px; font-size: 13px; font-weight: 600;
+  background: var(--accent); color: #fff; border: 1px solid var(--accent); }
+.cal-menu summary::-webkit-details-marker { display: none; }
+.cal-menu summary::after { content: " ▾"; font-size: 11px; }
+.cal-pop { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; min-width: 180px; display: grid; padding: 4px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(21, 27, 48, .14); }
+.cal-pop a, .card-actions .cal-pop button { text-align: left; padding: 8px 10px; border: 0; border-radius: 7px; background: transparent;
+  color: var(--text); font-size: 13.5px; font-weight: 500; text-decoration: none; }
+.cal-pop a:hover, .card-actions .cal-pop button:hover { background: var(--accent-soft); color: var(--accent-ink); }

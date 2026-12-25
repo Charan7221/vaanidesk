@@ -24,3 +24,9 @@ def day_name(d: date, today: date) -> str:
 def friendly(dt: datetime, now: datetime) -> str:
     """dt and now in the clinic's time zone."""
     return f"{day_name(dt.date(), now.date())}, {clock(dt)}"
+
+
+def slot(dt: datetime) -> str:
+    """Fri 25 Dec, 5:40 PM: a fixed date (for messages and tool results that may be read days later)."""
+    h = dt.hour % 12 or 12
+    return f"{dt.strftime('%a')} {dt.day} {dt.strftime('%b')}, {h}:{dt.minute:02d} {'AM' if dt.hour < 12 else 'PM'}"

@@ -111,7 +111,7 @@
     $("channels").innerHTML = Object.entries(d.channels).map(([k, on]) => `<span class="badge ${on ? "ok" : "off"}" title="${on ? "Set up" : "Not set up yet: see docs/GO_LIVE.md"}">${VIA[k]} ${on ? "✓" : "off"}</span>`).join(" ");
     $("msgs").innerHTML = d.messages.map(m => {
       const [label, cls] = MSTATUS[m.status] || [m.status, ""];
-      return `<tr><td class="small nowrap">${esc(m.at)}</td><td class="small nowrap">${esc(phone(m.to))}</td><td class="small">${esc(VIA[m.channel] || m.channel)}</td>
+      return `<tr><td class="small nowrap">${esc(when(m.at))}</td><td class="small nowrap">${esc(phone(m.to))}</td><td class="small">${esc(VIA[m.channel] || m.channel)}</td>
         <td class="small">${esc(m.preview.slice(0, 140))}</td><td><span class="badge ${cls}" title="${esc(m.error || "")}">${label}</span></td></tr>`;
     }).join("") || `<tr><td colspan="5" class="muted">No messages yet. Booking confirmations, reminders and your messages appear here.</td></tr>`;
   }

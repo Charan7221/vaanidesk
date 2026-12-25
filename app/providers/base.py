@@ -97,6 +97,23 @@ class TTSStream(abc.ABC):
         """Abort immediately (used for barge-in)."""
 
 
+class SilentTTS(TTSStream):
+    """Used when the voice service is down or out of credits: the reply still goes out as text."""
+
+    async def send_text(self, text: str) -> None:
+        pass
+
+    async def finish(self) -> None:
+        pass
+
+    async def audio(self) -> AsyncIterator[bytes]:
+        return
+        yield b""  # pragma: no cover  (makes this an async generator)
+
+    async def close(self) -> None:
+        pass
+
+
 class TTSProvider(abc.ABC):
     @abc.abstractmethod
     async def open(self, language: str, sample_rate: int) -> TTSStream: ...

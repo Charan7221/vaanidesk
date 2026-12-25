@@ -19,6 +19,7 @@ from ..messaging import Message, Notifier, valid_email
 from ..phone import validate_phone
 from ..pipeline.text import tidy_name
 from ..security import limiter
+from ..timefmt import slot
 from .calendar import LocalCalendar, SlotUnavailable
 from .opd import OpdDesk, OpdError
 from .routing import recommend
@@ -437,7 +438,7 @@ class ToolExecutor:
                 await self.cal.db.update_appointment(appt_id, patient_name=name, phone=phone,
                                                      reason=args.get("reason") or existing.reason)
                 return {"booked": True, "updated": True, "appointment_id": appt_id,
-                        "when": as_utc(existing.start).astimezone(self.biz.tz).strftime("%a %d %b, %I:%M %p"),
+                        "when": slot(as_utc(existing.start).astimezone(self.biz.tz)),
                         "provider": self.biz.provider(provider_id).name if provider_id else None,
                         **_times(existing)}
 
@@ -468,7 +469,7 @@ class ToolExecutor:
         fee = await self._record_fee(appt, name, phone, provider_id, day)
         provider = self.biz.provider(provider_id)
         local = as_utc(appt.start).astimezone(self.biz.tz)
-        when = local.strftime("%a %d %b, %I:%M %p")
+        when = slot(local)
         pending = self.biz.pilot_mode
         if email:
             await self.cal.db.update_appointment(appt.id, email=email)
@@ -477,7 +478,9 @@ class ToolExecutor:
         return {"booked": True, "appointment_id": appt.id, "when": when, **_times(appt),
                 "provider": provider.name if provider else None, "fee": fee["label"],
                 "confirmation_sms": bool(channels), "confirmation_channels": channels,
-                **({"pending_confirmation": True} if pending else {})}
+                **({"pending_confirmation": True, "status": "requested, NOT confirmed",
+                    "tell_caller": "Your appointment is requested. The clinic will confirm it shortly."} if pending else
+                   {"status": "confirmed"})}
 
     async def _record_fee(self, appt, name: str, phone: str | None, provider_id: str | None, day: date) -> dict:
         """Register the patient and work out the fee (first visit or free follow-up) for an appointment."""
@@ -569,7 +572,7 @@ class ToolExecutor:
 
     def _describe(self, a) -> dict:
         return {"appointment_id": a.id, "patient_name": a.patient_name, "provider_id": a.provider_id,
-                "when": as_utc(a.start).astimezone(self.biz.tz).strftime("%a %d %b, %I:%M %p")}
+                "when": slot(as_utc(a.start).astimezone(self.biz.tz))}
 
     @staticmethod
     def _trusted_phones(ctx: ToolContext) -> set[str]:

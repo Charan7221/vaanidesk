@@ -41,7 +41,7 @@
   let muted = false, callStarted = 0, callTimerId = null;
 
   const lang = () => document.querySelector('input[name="lang"]:checked').value;
-  const now = () => new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const now = () => new Date().toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true }).toUpperCase();
   const scroll = () => { body.scrollTop = body.scrollHeight; };
 
   // ------------------------------------------------------------ config
@@ -167,23 +167,34 @@
     bookings[r.appointment_id] = r;
     const code = String(r.appointment_id || "").toUpperCase();
     const actions = `<div class="card-actions">` +
-      (r.starts_at ? `<button type="button" class="primary" data-ics="${esc(r.appointment_id)}">${esc(L.addCal)}</button>` : "") +
+      (r.starts_at ? `<details class="cal-menu"><summary class="primary">${esc(L.addCal)}</summary><div class="cal-pop">` +
+        `<a href="${esc(googleCalUrl(r))}" target="_blank" rel="noopener">Google Calendar</a>` +
+        `<button type="button" data-ics="${esc(r.appointment_id)}">Apple / Outlook</button></div></details>` : "") +
       `<button type="button" data-say="${esc(L.changeSay)}">${esc(L.change)}</button>` +
       `<button type="button" class="danger" data-cancel="1">${esc(L.cancel)}</button>` +
       `<button type="button" data-copy="${esc(r.appointment_id)}">${esc(L.copy)}</button></div>`;
-    const details = kv([["Doctor", r.provider], [timeLabel || "When", r.when], ["Fee", r.fee], ["Confirmation", sentVia(r)]])
+    const details = kv([["Doctor", r.provider], [timeLabel || "When", r.when], ["Fee", String(r.fee || "").replace(/ consultation fee$/, "")], ["Confirmation", sentVia(r)]])
       .replace("</dl>", `<dt>${esc(L.code)}</dt><dd class="code">${esc(code)}</dd></dl>`);  // one list, no gap
     card(kind, icon, title, details + actions);
   }
   const icsTime = (iso) => new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
   const icsText = (s) => String(s || "").replace(/[\\;,]/g, (c) => "\\" + c).replace(/\n/g, "\\n");
+  const calTitle = (r) => `${r.pending_confirmation ? "Appointment request" : "Appointment"}${r.provider ? " with " + r.provider : ""}, ${cfg.business}`;
+  const calNote = (r) => `${t().code}: ${String(r.appointment_id).toUpperCase()}` +
+    (r.pending_confirmation ? "\nThe clinic will confirm this time." : "") + (cfg.clinic_phone ? "\nClinic: " + cfg.clinic_phone : "");
+  // Google Calendar opens with the event filled in (no file to download): what most Android/Gmail users want.
+  function googleCalUrl(r) {
+    const q = new URLSearchParams({ action: "TEMPLATE", text: calTitle(r), dates: `${icsTime(r.starts_at)}/${icsTime(r.ends_at || r.starts_at)}`,
+      details: calNote(r), location: cfg.address || "" });
+    return `https://calendar.google.com/calendar/render?${q}`;
+  }
   function downloadIcs(r) {
     const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//VaaniDesk//EN", "BEGIN:VEVENT",
       `UID:${r.appointment_id}@vaanidesk`, `DTSTAMP:${icsTime(new Date().toISOString())}`,
       `DTSTART:${icsTime(r.starts_at)}`, `DTEND:${icsTime(r.ends_at || r.starts_at)}`,
-      `SUMMARY:${icsText(`Appointment${r.provider ? " with " + r.provider : ""} · ${cfg.business}`)}`,
+      `SUMMARY:${icsText(calTitle(r))}`, r.pending_confirmation ? "STATUS:TENTATIVE" : "STATUS:CONFIRMED",
       `LOCATION:${icsText(cfg.address)}`,
-      `DESCRIPTION:${icsText(`${t().code}: ${String(r.appointment_id).toUpperCase()}${cfg.clinic_phone ? "\nClinic: " + cfg.clinic_phone : ""}`)}`,
+      `DESCRIPTION:${icsText(calNote(r))}`,
       "END:VEVENT", "END:VCALENDAR"];
     const url = URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/calendar" }));
     const a = Object.assign(document.createElement("a"), { href: url, download: `appointment-${r.appointment_id}.ics` });
@@ -193,6 +204,7 @@
   msgs.addEventListener("click", async (e) => {
     const ics = e.target.closest("[data-ics]"), cp = e.target.closest("[data-copy]"), cx = e.target.closest("[data-cancel]");
     if (ics && bookings[ics.dataset.ics]) downloadIcs(bookings[ics.dataset.ics]);
+    if (ics || e.target.closest(".cal-pop a")) { const m = e.target.closest("details.cal-menu"); if (m) m.open = false; }
     if (cx && confirm(t().cancelAsk)) sendText(t().cancelSay);
     if (cp && bookings[cp.dataset.copy]) {
       const r = bookings[cp.dataset.copy];

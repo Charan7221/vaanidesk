@@ -26,9 +26,10 @@ from ..audio import pcm16_duration_ms
 from ..background import spawn
 from ..business import Business
 from ..db import Database
-from ..providers.base import LLMProvider, STTEvent, STTProvider, TTSProvider, TTSStream
+from ..providers.base import LLMProvider, SilentTTS, STTEvent, STTProvider, TTSProvider, TTSStream
 from ..tools.registry import TOOL_SCHEMAS, ToolContext, ToolExecutor
 from .prompts import (
+    END_CALL_TEXT,
     NO_FILLER_TOOLS,
     ControlNoteFilter,
     filler,
@@ -308,12 +309,20 @@ class CallSession:
     async def _speak_segments(self, segments: list[tuple[str, str]]) -> None:
         """Speak each (language, text) piece with a voice for that language (e.g. a multilingual greeting)."""
         for lang, text in segments:
-            tts = await self.d.tts.open(lang, self.t.sample_rate)
             try:
-                player = asyncio.create_task(self._play(tts, asyncio.Event()))
+                tts = await self.d.tts.open(lang, self.t.sample_rate)
+            except Exception as exc:
+                log.warning("voice unavailable for the greeting: %s", exc)
+                return
+            player = asyncio.create_task(self._play(tts, asyncio.Event()))
+            try:
                 await tts.send_text(text)
                 await tts.finish()
                 await player
+            except Exception as exc:  # the greeting text is already on screen; just no audio
+                log.warning("voice failed during the greeting: %s", exc)
+                player.cancel()
+                return
             finally:
                 await tts.close()
 
@@ -343,15 +352,22 @@ class CallSession:
                 return
             if tts is None:
                 lang = detect_script_language(sentence, call_lang)
-                if warm_tts is not None and lang == call_lang:
-                    tts, warm_tts = await warm_tts, None
-                else:
-                    tts = await self.d.tts.open(lang, self.t.sample_rate)
+                try:
+                    if warm_tts is not None and lang == call_lang:
+                        tts, warm_tts = await warm_tts, None
+                    else:
+                        tts = await self.d.tts.open(lang, self.t.sample_rate)
+                except Exception as exc:  # voice service down: still send the reply as text
+                    log.warning("[%s] voice unavailable, replying in text: %s", self.ctx.call_id, exc)
+                    tts = SilentTTS()
                 player = asyncio.create_task(self._play(tts, first_audio))
             spoken.append(sentence)
             trace.mark("first_text")
             await self.t.send_event({"type": "assistant", "text": " ".join(spoken), "final": False})
-            await tts.send_text(sentence + " ")
+            try:
+                await tts.send_text(sentence + " ")
+            except Exception as exc:
+                log.warning("[%s] voice failed mid-reply, continuing in text: %s", self.ctx.call_id, exc)
 
         try:
             for _ in range(MAX_TOOL_ROUNDS):
@@ -388,6 +404,13 @@ class CallSession:
                     ]
                 self.messages.append(assistant_msg)
                 if not tool_calls:
+                    raw = "".join(text_parts)
+                    if spoken and not self.ctx.pending_action and END_CALL_TEXT.search(raw):
+                        # The model said goodbye and wrote end_call as text instead of calling it: honour it,
+                        # so the caller isn't left on an open line (and doesn't get a second "goodbye").
+                        log.info("[%s] end_call written as text; ending the call", self.ctx.call_id)
+                        self.ctx.pending_action = "hangup"
+                        self.ctx.outcome = self.ctx.outcome or "info"
                     break
 
                 for tc in tool_calls:
@@ -411,10 +434,14 @@ class CallSession:
 
             trace.mark("reply_ready")
             if tts is not None:
-                await tts.finish()
+                with contextlib.suppress(Exception):
+                    await tts.finish()
                 # Wait for the first audio so latency is measured, then let playback stream out.
-                with contextlib.suppress(asyncio.TimeoutError):
-                    await asyncio.wait_for(first_audio.wait(), timeout=10)
+                # Stop waiting early if the voice stream ended without audio (voice service down).
+                got_audio = asyncio.create_task(first_audio.wait())
+                await asyncio.wait({got_audio, player} if player else {got_audio}, timeout=10,
+                                   return_when=asyncio.FIRST_COMPLETED)
+                got_audio.cancel()
                 latency_ms = (self._first_audio_at - t0) * 1000 if first_audio.is_set() else None
                 if first_audio.is_set():
                     trace.mark("first_audio", self._first_audio_at)

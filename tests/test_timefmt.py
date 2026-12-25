@@ -22,3 +22,9 @@ def test_day_name():
 def test_friendly():
     now = datetime(2026, 12, 25, 8, 0)
     assert friendly(datetime(2026, 12, 26, 17, 20), now) == "Tomorrow, 5:20 PM"
+
+
+def test_slot():
+    from app.timefmt import slot
+    assert slot(datetime(2026, 12, 25, 17, 40)) == "Fri 25 Dec, 5:40 PM"
+    assert slot(datetime(2026, 12, 25, 9, 0)) == "Fri 25 Dec, 9:00 AM"
